@@ -510,6 +510,18 @@ const router = createRouter({
           meta: { title: "Izin Pulang Santri" },
         },
         {
+          path: "apps/homecoming",
+          name: "Homecoming",
+          component: () => import("@/views/apps/Homecoming.vue"),
+          meta: { title: "Perpulangan & Kedatangan Santri", defaultTab: "scan" },
+        },
+        {
+          path: "apps/homecoming/finance",
+          name: "HomecomingFinance",
+          component: () => import("@/views/apps/Homecoming.vue"),
+          meta: { title: "Keuangan Perpulangan Santri", defaultTab: "finance" },
+        },
+        {
           path: "apps/students/:id",
           name: "StudentProfile",
           component: () => import("@/views/apps/StudentProfile.vue"),
@@ -978,6 +990,8 @@ router.beforeEach(async (to, from, next) => {
       "/mobile-dashboard/attendance": "/apps/teacher-attendance",
       "/mobile-dashboard/student-attendance": "/apps/attendance",
       "/mobile-dashboard/student-leaves": "/apps/students/leaves",
+      "/mobile-dashboard/homecoming": "/apps/homecoming",
+      "/mobile-dashboard/homecoming-finance": "/apps/homecoming/finance",
       "/mobile-dashboard/attendance-recap": "/apps/attendance-recap",
       "/mobile-dashboard/permissions": "/apps/attendance/permissions",
       "/mobile-dashboard/approvals": "/apps/attendance/approvals",

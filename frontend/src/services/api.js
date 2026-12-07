@@ -2565,3 +2565,97 @@ export const structuralApi = {
     });
   },
 };
+
+// ============================================
+// HOMECOMING (PERPULANGAN & KEDATANGAN SANTRI) API
+// ============================================
+
+export const homecomingApi = {
+  async getCapabilities() {
+    return request("/api/homecoming/me/capabilities");
+  },
+
+  async getPeriods() {
+    return request("/api/homecoming/periods");
+  },
+
+  async createPeriod(data) {
+    return request("/api/homecoming/periods", {
+      method: "POST",
+      body: data,
+    });
+  },
+
+  async updatePeriod(id, data) {
+    return request(`/api/homecoming/periods/${id}`, {
+      method: "PUT",
+      body: data,
+    });
+  },
+
+  async deletePeriod(id) {
+    return request(`/api/homecoming/periods/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  async syncStudents(periodId) {
+    return request(`/api/homecoming/periods/${periodId}/sync-students`, {
+      method: "POST",
+    });
+  },
+
+  async getCards(periodId, params = {}) {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== "" && v !== null && v !== undefined)
+    );
+    const query = new URLSearchParams(cleanParams).toString();
+    return request(
+      query
+        ? `/api/homecoming/periods/${periodId}/cards?${query}`
+        : `/api/homecoming/periods/${periodId}/cards`
+    );
+  },
+
+  async getPrintCards(periodId, params = {}) {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== "" && v !== null && v !== undefined)
+    );
+    const query = new URLSearchParams(cleanParams).toString();
+    return request(
+      query
+        ? `/api/homecoming/periods/${periodId}/print-cards?${query}`
+        : `/api/homecoming/periods/${periodId}/print-cards`
+    );
+  },
+
+  async updateFinanceStatus(cardId, data) {
+    return request(`/api/homecoming/cards/${cardId}/finance-status`, {
+      method: "PATCH",
+      body: data,
+    });
+  },
+
+  async bulkUpdateFinanceStatus(periodId, data) {
+    return request(`/api/homecoming/periods/${periodId}/finance-status/bulk`, {
+      method: "POST",
+      body: data,
+    });
+  },
+
+  async lookupScan(code, periodId) {
+    const query = periodId ? `?periodId=${encodeURIComponent(periodId)}` : "";
+    return request(`/api/homecoming/scan/${encodeURIComponent(code)}${query}`);
+  },
+
+  async processScan(code, data) {
+    return request(`/api/homecoming/scan/${encodeURIComponent(code)}/process`, {
+      method: "POST",
+      body: data,
+    });
+  },
+
+  async getLogs(periodId, limit = 100) {
+    return request(`/api/homecoming/periods/${periodId}/logs?limit=${limit}`);
+  },
+};
