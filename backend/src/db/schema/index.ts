@@ -24,3 +24,4 @@ export * from "./push-subscriptions";
 export * from "./savings";
 export * from "./long-term-foundation";
 export * from "./structural-roles";
+export * from "./homecoming";

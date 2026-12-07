@@ -38,6 +38,7 @@ import parentDashboardRoute from "./parent-dashboard";
 import pushRoute from "./push";
 import analyticsRoute from "./analytics";
 import structuralRoute from "./structural";
+import homecomingRoute from "./homecoming";
 
 export {
   authRoute,
@@ -79,4 +80,5 @@ export {
   studentLeavesRoute,
   savingsRoute,
   structuralRoute,
+  homecomingRoute,
 };

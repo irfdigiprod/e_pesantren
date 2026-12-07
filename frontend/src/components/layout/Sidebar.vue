@@ -94,6 +94,8 @@ const submenuByMain = {
           { label: "Data Santri", route: "/apps/students" },
           { label: "Absensi Santri", route: "/apps/attendance" },
           { label: "Izin Pulang", route: "/apps/students/leaves" },
+          { label: "Perpulangan", route: "/apps/homecoming" },
+          { label: "Keuangan Perpulangan", route: "/apps/homecoming/finance" },
           { label: "Kamar", route: "/apps/rooms" },
         ],
       },

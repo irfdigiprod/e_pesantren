@@ -22,6 +22,9 @@ export function getDefaultPermission(role: string, routePath: string): boolean {
   // Tahfidz monitoring dashboard and Structural Roles management are admin-only by default
   if (routePath === "/apps/tahfidz/monitoring") return false;
   if (routePath === "/apps/structural") return false;
+  // Keuangan perpulangan (ubah status Hijau/Merah) hanya admin secara default,
+  // staf keuangan diberi akses eksplisit via Security > Roles / User Permissions
+  if (routePath === "/apps/homecoming/finance") return false;
 
   // Teacher permissions
   if (role === "teacher") {

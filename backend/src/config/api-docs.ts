@@ -24,6 +24,7 @@ export const apiSections: ApiSection[] = [
   { key: "academicSettings", basePath: "/api/academic-settings", description: "Konfigurasi akademik" },
   { key: "attendance", basePath: "/api/attendance", description: "Absensi santri dan guru" },
   { key: "studentLeaves", basePath: "/api/student-leaves", description: "Izin/sakit santri" },
+  { key: "homecoming", basePath: "/api/homecoming", description: "Perpulangan & kedatangan massal santri berbasis kartu QR A5 dan status keuangan Hijau/Merah" },
   { key: "quran", basePath: "/api/quran", description: "Hafalan Al-Qur'an umum" },
   { key: "tahfidz", basePath: "/api/tahfidz", description: "Setoran, ujian, dan laporan tahfidz" },
   { key: "halaqah", basePath: "/api/halaqah", description: "Kelompok halaqah, mentor, anggota" },

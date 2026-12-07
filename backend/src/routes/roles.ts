@@ -52,6 +52,8 @@ const availableRoutes = [
   { path: "/apps/students", label: "Data Santri", category: "Santri" },
   { path: "/apps/attendance", label: "Absensi Santri", category: "Santri" },
   { path: "/apps/students/leaves", label: "Izin Pulang", category: "Santri" },
+  { path: "/apps/homecoming", label: "Perpulangan & Kedatangan", category: "Santri" },
+  { path: "/apps/homecoming/finance", label: "Keuangan Perpulangan", category: "Santri" },
   { path: "/apps/rooms", label: "Kamar", category: "Santri" },
 
   // Kedisiplinan

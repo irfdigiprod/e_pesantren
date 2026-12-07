@@ -44,6 +44,7 @@ import {
   studentLeavesRoute,
   savingsRoute,
   structuralRoute,
+  homecomingRoute,
 } from "./routes";
 
 import {
@@ -141,6 +142,7 @@ app.route("/api/parent-dashboard", parentDashboardRoute);
 app.route("/api/analytics", analyticsRoute);
 app.route("/api/student-leaves", studentLeavesRoute);
 app.route("/api/savings", savingsRoute);
+app.route("/api/homecoming", homecomingRoute);
 
 // 404 handler
 app.notFound((c) => {
@@ -180,9 +182,10 @@ console.log(`
 `);
 
 // Single Bun.serve instance for both HTTP and WebSocket
+const hostname = process.env.HOST || "0.0.0.0";
 const server = Bun.serve<WebSocketData>({
   port,
-  hostname: "0.0.0.0", // Listen on all network interfaces
+  hostname,
   fetch(req, server) {
     const url = new URL(req.url);
 
