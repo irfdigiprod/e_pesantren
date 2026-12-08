@@ -53,6 +53,26 @@
             <div class="space-y-4">
               <div>
                 <label class="block text-xs font-medium text-slate-500 mb-1"
+                  >TAHUN AJARAN</label
+                >
+                <select
+                  v-model="filters.academicYear"
+                  @change="onAcademicYearChange"
+                  class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500/20 outline-none bg-slate-50"
+                >
+                  <option value="">Semua Tahun Ajaran</option>
+                  <option
+                    v-for="y in academicYears"
+                    :key="y.year"
+                    :value="y.year"
+                  >
+                    {{ y.year }}{{ y.isActive ? " (Aktif)" : "" }}
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1"
                   >KELAS</label
                 >
                 <select
@@ -61,8 +81,17 @@
                   class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500/20 outline-none bg-slate-50"
                 >
                   <option value="">Semua Kelas</option>
-                  <option v-for="c in classes" :key="c.id" :value="c.id">
-                    {{ c.name }}
+                  <option
+                    v-for="c in filteredClasses"
+                    :key="c.id"
+                    :value="c.id"
+                  >
+                    {{ c.name
+                    }}{{
+                      !filters.academicYear && c.academicYear
+                        ? ` (${c.academicYear})`
+                        : ""
+                    }}
                   </option>
                 </select>
               </div>
@@ -95,12 +124,7 @@
 
             <!-- Reset Button optional -->
             <button
-              @click="
-                filters.classId = '';
-                filters.startDate = '';
-                filters.endDate = '';
-                fetchData();
-              "
+              @click="resetFilters"
               class="mt-4 w-full text-xs text-slate-500 hover:text-emerald-600 transition text-center"
             >
               Reset Filter
@@ -229,6 +253,21 @@
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div>
             <label class="block text-sm font-medium text-slate-700 mb-2"
+              >Tahun Ajaran</label
+            >
+            <select
+              v-model="inputForm.academicYear"
+              @change="onInputAcademicYearChange"
+              class="w-full border rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-emerald-500/20 outline-none"
+            >
+              <option value="">Semua Tahun Ajaran</option>
+              <option v-for="y in academicYears" :key="y.year" :value="y.year">
+                {{ y.year }}{{ y.isActive ? " (Aktif)" : "" }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-2"
               >Kelas *</label
             >
             <select
@@ -237,8 +276,13 @@
               class="w-full border rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-emerald-500/20 outline-none"
             >
               <option value="" disabled>Pilih Kelas</option>
-              <option v-for="c in classes" :key="c.id" :value="c.id">
-                {{ c.name }}
+              <option v-for="c in inputClasses" :key="c.id" :value="c.id">
+                {{ c.name
+                }}{{
+                  !inputForm.academicYear && c.academicYear
+                    ? ` (${c.academicYear})`
+                    : ""
+                }}
               </option>
             </select>
           </div>
@@ -531,7 +575,11 @@ import { Icon } from "@iconify/vue";
 import DataTable from "@/components/ui/DataTable.vue";
 import ConfirmModal from "@/components/ui/ConfirmModal.vue";
 import StatusModal from "@/components/ui/StatusModal.vue";
-import { attendanceApi, academicApi } from "@/services/api.js";
+import {
+  attendanceApi,
+  academicApi,
+  academicSettingsApi,
+} from "@/services/api.js";
 
 const loading = ref(false);
 const loadingStudents = ref(false);
@@ -540,6 +588,8 @@ const inputMode = ref(false);
 
 const attendances = ref([]);
 const classes = ref([]);
+const academicYears = ref([]);
+const activeAcademicYear = ref("");
 const students = ref([]); // For input mode
 
 // DataTable State
@@ -549,6 +599,7 @@ const pageSize = ref(10);
 const viewMode = ref("table");
 
 const filters = reactive({
+  academicYear: "",
   classId: "",
   startDate: new Date(new Date().getFullYear(), new Date().getMonth(), 1)
     .toISOString()
@@ -559,6 +610,7 @@ const filters = reactive({
 });
 
 const inputForm = reactive({
+  academicYear: "",
   classId: "",
   date: new Date().toISOString().split("T")[0],
 });
@@ -571,6 +623,26 @@ const statusModal = reactive({
   message: "",
 });
 
+function normalizeAcademicYear(val) {
+  return String(val || "").replace(/\//g, "-").trim();
+}
+
+const filteredClasses = computed(() => {
+  if (!filters.academicYear) return classes.value;
+  const target = normalizeAcademicYear(filters.academicYear);
+  return classes.value.filter(
+    (c) => normalizeAcademicYear(c.academicYear) === target,
+  );
+});
+
+const inputClasses = computed(() => {
+  if (!inputForm.academicYear) return classes.value;
+  const target = normalizeAcademicYear(inputForm.academicYear);
+  return classes.value.filter(
+    (c) => normalizeAcademicYear(c.academicYear) === target,
+  );
+});
+
 // Computed Logic for Client-Side Pagination & Search
 const filteredAttendances = computed(() => {
   let items = attendances.value;
@@ -580,8 +652,17 @@ const filteredAttendances = computed(() => {
     const q = search.value.toLowerCase();
     items = items.filter((item) => {
       const name = item.student?.fullName?.toLowerCase() || "";
+      const nisn = item.student?.nisn?.toLowerCase() || "";
+      const nisSantri = item.student?.nisSantri?.toLowerCase() || "";
+      const nis = item.student?.nis?.toLowerCase() || "";
       const status = item.status?.toLowerCase() || "";
-      return name.includes(q) || status.includes(q);
+      return (
+        name.includes(q) ||
+        nisn.includes(q) ||
+        nisSantri.includes(q) ||
+        nis.includes(q) ||
+        status.includes(q)
+      );
     });
   }
   return items;
@@ -601,9 +682,9 @@ const pagination = computed(() => ({
 }));
 
 // Reset pagination when data/filters change
-// Reset pagination when data/filters change
 watch(
   [
+    () => filters.academicYear,
     () => filters.classId,
     () => filters.startDate,
     () => filters.endDate,
@@ -667,6 +748,7 @@ async function fetchData() {
     // If input mode, fetch teachers/etc, but here we focus on History table
     if (!inputMode.value) {
       const params = {
+        academicYear: filters.academicYear || undefined,
         classId: filters.classId || undefined,
         startDate: filters.startDate || undefined,
         endDate: filters.endDate || undefined,
@@ -684,6 +766,42 @@ async function fetchData() {
   } finally {
     loading.value = false;
   }
+}
+
+async function fetchAcademicSettings() {
+  try {
+    const [yearsRes, activeRes] = await Promise.all([
+      academicSettingsApi.getAcademicYears(),
+      academicSettingsApi.getActive(),
+    ]);
+    academicYears.value = Array.isArray(yearsRes?.data) ? yearsRes.data : [];
+    const active = activeRes?.data?.academicYear || "";
+    activeAcademicYear.value = active;
+    if (active) {
+      filters.academicYear = active;
+      inputForm.academicYear = active;
+    }
+  } catch (e) {
+    console.error("Gagal load tahun ajaran", e);
+  }
+}
+
+function onAcademicYearChange() {
+  filters.classId = "";
+  fetchData();
+}
+
+function onInputAcademicYearChange() {
+  inputForm.classId = "";
+  students.value = [];
+}
+
+function resetFilters() {
+  filters.academicYear = activeAcademicYear.value || "";
+  filters.classId = "";
+  filters.startDate = "";
+  filters.endDate = "";
+  fetchData();
 }
 
 async function fetchClasses() {
@@ -769,6 +887,7 @@ async function submitBulk() {
     showStatus("success", "Berhasil", "Absensi berhasil disimpan");
 
     // Sync filters to show the newly created data
+    filters.academicYear = inputForm.academicYear;
     filters.startDate = inputForm.date;
     filters.endDate = inputForm.date;
     filters.classId = inputForm.classId;
@@ -853,8 +972,8 @@ async function deleteItem() {
   }
 }
 
-onMounted(() => {
-  fetchClasses();
+onMounted(async () => {
+  await Promise.all([fetchAcademicSettings(), fetchClasses()]);
   fetchData();
 });
 </script>

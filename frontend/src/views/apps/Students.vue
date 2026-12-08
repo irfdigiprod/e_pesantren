@@ -2,13 +2,14 @@
   <div>
     <DataTable
       title="Data Santri"
-      description="Kelola data santri — terhubung ke API"
+      description="Kelola data santri aktif pesantren"
       icon="solar:users-group-rounded-line-duotone"
       :items="students"
       :columns="columns"
       :loading="loading"
       v-model:viewMode="viewMode"
       v-model:search="filters.fullName"
+      searchPlaceholder="Cari nama, NISN, atau No. Santri..."
       :pagination="pagination"
       :sortBy="pagination.sort_by"
       :sortOrder="pagination.order"
@@ -1026,7 +1027,7 @@ const viewMode = ref("table");
 const filters = reactive({
   fullName: "",
   gender: "",
-  status: "",
+  status: "active",
 });
 
 const modal = reactive({
@@ -1257,7 +1258,7 @@ function applyFilters() {
 function resetFilters() {
   filters.fullName = "";
   filters.gender = "";
-  filters.status = "";
+  filters.status = "active";
   fetchStudents(1);
 }
 

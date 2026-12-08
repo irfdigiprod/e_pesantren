@@ -102,6 +102,18 @@ const router = createRouter({
           meta: { title: "Data Santri" },
         },
         {
+          path: "students/alumni",
+          name: "MobileStudentAlumni",
+          component: () => import("@/views/apps/StudentArchive.vue"),
+          meta: { title: "Data Alumni", archiveMode: "alumni" },
+        },
+        {
+          path: "students/mutasi",
+          name: "MobileStudentMutasi",
+          component: () => import("@/views/apps/StudentArchive.vue"),
+          meta: { title: "Mutasi Santri", archiveMode: "mutasi" },
+        },
+        {
           path: "students/:id",
           name: "MobileStudentProfile",
           component: () => import("@/views/apps/StudentProfile.vue"),
@@ -502,6 +514,18 @@ const router = createRouter({
           path: "apps/students",
           name: "Students",
           component: Students,
+        },
+        {
+          path: "apps/students/alumni",
+          name: "StudentAlumni",
+          component: () => import("@/views/apps/StudentArchive.vue"),
+          meta: { title: "Data Alumni", archiveMode: "alumni" },
+        },
+        {
+          path: "apps/students/mutasi",
+          name: "StudentMutasi",
+          component: () => import("@/views/apps/StudentArchive.vue"),
+          meta: { title: "Mutasi Santri", archiveMode: "mutasi" },
         },
         {
           path: "apps/students/leaves",
@@ -992,6 +1016,8 @@ router.beforeEach(async (to, from, next) => {
       "/mobile-dashboard/student-leaves": "/apps/students/leaves",
       "/mobile-dashboard/homecoming": "/apps/homecoming",
       "/mobile-dashboard/homecoming-finance": "/apps/homecoming/finance",
+      "/mobile-dashboard/students/alumni": "/apps/students/alumni",
+      "/mobile-dashboard/students/mutasi": "/apps/students/mutasi",
       "/mobile-dashboard/attendance-recap": "/apps/attendance-recap",
       "/mobile-dashboard/permissions": "/apps/attendance/permissions",
       "/mobile-dashboard/approvals": "/apps/attendance/approvals",

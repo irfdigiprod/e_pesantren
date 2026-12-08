@@ -92,6 +92,8 @@ const submenuByMain = {
         icon: "solar:user-circle-line-duotone",
         children: [
           { label: "Data Santri", route: "/apps/students" },
+          { label: "Alumni", route: "/apps/students/alumni" },
+          { label: "Mutasi Santri", route: "/apps/students/mutasi" },
           { label: "Absensi Santri", route: "/apps/attendance" },
           { label: "Izin Pulang", route: "/apps/students/leaves" },
           { label: "Perpulangan", route: "/apps/homecoming" },
@@ -260,7 +262,14 @@ async function fetchPermissions() {
 // Filter function to check if route is allowed
 function isRouteAllowed(route) {
   if (allowedRoutes.value === null) return true; // Not loaded yet, show all
-  return allowedRoutes.value.includes(route);
+  if (allowedRoutes.value.includes(route)) return true;
+  if (
+    route === "/apps/students/alumni" ||
+    route === "/apps/students/mutasi"
+  ) {
+    return allowedRoutes.value.includes("/apps/students");
+  }
+  return false;
 }
 
 // Filtered submenu based on permissions

@@ -208,6 +208,16 @@ const groupedMenuItems = [
         route: "/mobile-dashboard/students",
       },
       {
+        label: "Alumni",
+        icon: "solar:square-academic-cap-line-duotone",
+        route: "/mobile-dashboard/students/alumni",
+      },
+      {
+        label: "Mutasi Santri",
+        icon: "solar:user-cross-rounded-line-duotone",
+        route: "/mobile-dashboard/students/mutasi",
+      },
+      {
         label: "Kamar",
         icon: "solar:sleeping-line-duotone",
         route: "/mobile-dashboard/rooms",
@@ -490,6 +500,8 @@ function isRouteAllowed(route) {
     "/mobile-dashboard/attendance": "/apps/teacher-attendance",
     "/mobile-dashboard/student-attendance": "/apps/attendance",
     "/mobile-dashboard/student-leaves": "/apps/students/leaves",
+    "/mobile-dashboard/students/alumni": "/apps/students",
+    "/mobile-dashboard/students/mutasi": "/apps/students",
     "/mobile-dashboard/attendance-recap": "/apps/attendance-recap",
     "/mobile-dashboard/permissions": "/apps/attendance/permissions",
     "/mobile-dashboard/approvals": "/apps/attendance/approvals",

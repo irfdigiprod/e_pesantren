@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
-import { eq, and, or, sql, desc } from "drizzle-orm";
+import { eq, and, or, sql, desc, inArray } from "drizzle-orm";
 import { db } from "../db";
 import { students, parents } from "../db/schema/students";
 import { studentParents } from "../db/schema/student-parents";
@@ -98,14 +98,24 @@ studentsRoute.get("/", async (c) => {
     const page = parseInt(query.page || "1");
     const limit = parseInt(query.limit || "20");
     const fullName = query.fullName || "";
+    const search = query.search || "";
     const gender = query.gender || "";
     const status = query.status || "";
 
     // Build where conditions
     const conditions: any[] = [];
 
-    if (fullName) {
-      conditions.push(sql`${students.fullName} LIKE ${`%${fullName}%`}`);
+    const searchTerm = (search || fullName).trim();
+    if (searchTerm) {
+      const pattern = `%${searchTerm}%`;
+      conditions.push(
+        or(
+          sql`${students.fullName} LIKE ${pattern}`,
+          sql`${students.nisn} LIKE ${pattern}`,
+          sql`${students.nisSantri} LIKE ${pattern}`,
+          sql`${students.nis} LIKE ${pattern}`,
+        ),
+      );
     }
     const user = c.get("user");
     const genderScope = await getStudentGenderScope(user.userId, user.role);
@@ -116,12 +126,17 @@ studentsRoute.get("/", async (c) => {
       conditions.push(eq(students.gender, gender as "male" | "female"));
     }
     if (status) {
-      conditions.push(
-        eq(
-          students.status,
-          status as "active" | "graduated" | "transferred" | "dropped",
-        ),
-      );
+      const statuses = status
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean) as Array<
+        "active" | "inactive" | "graduated" | "transferred" | "dropped"
+      >;
+      if (statuses.length === 1) {
+        conditions.push(eq(students.status, statuses[0]));
+      } else if (statuses.length > 1) {
+        conditions.push(inArray(students.status, statuses));
+      }
     }
 
     // Get total count first
@@ -198,11 +213,34 @@ studentsRoute.get("/", async (c) => {
             });
           }
 
+          // Get latest status history (for alumni/mutasi date & reason)
+          const latestStatusHistory =
+            await db.query.studentStatusHistory.findFirst({
+              where: eq(studentStatusHistory.studentId, student.id),
+              orderBy: [
+                desc(studentStatusHistory.effectiveFrom),
+                desc(studentStatusHistory.id),
+              ],
+            });
+
           return {
             ...student,
             halaqah: halaqah ? { id: halaqah.id, name: halaqah.name } : null,
             room: room ? { id: room.id, name: room.name } : null,
-            class: classInfo ? { id: classInfo.id, name: classInfo.name } : null,
+            class: classInfo
+              ? {
+                  id: classInfo.id,
+                  name: classInfo.name,
+                  academicYear: classInfo.academicYear,
+                }
+              : null,
+            latestStatusHistory: latestStatusHistory
+              ? {
+                  status: latestStatusHistory.status,
+                  effectiveFrom: latestStatusHistory.effectiveFrom,
+                  reason: latestStatusHistory.reason,
+                }
+              : null,
           };
         } catch (enrichError) {
           console.error(`Failed to enrich student ${student.id}:`, enrichError);
@@ -1845,6 +1883,106 @@ studentsRoute.delete(
       console.error("Remove student parent error:", error);
       return c.json(
         { success: false, message: "Failed to unlink parent" },
+        500,
+      );
+    }
+  },
+);
+
+// Transition student status with historical record (Alumni / Mutasi / Restore)
+studentsRoute.post(
+  "/:id/status-transition",
+  requirePermission("/apps/students"),
+  async (c) => {
+    try {
+      const studentId = parseInt(c.req.param("id"));
+      const body = await c.req.json();
+      const allowedStatuses = [
+        "active",
+        "inactive",
+        "graduated",
+        "transferred",
+        "dropped",
+      ];
+
+      if (!body.status || !allowedStatuses.includes(body.status)) {
+        return c.json(
+          { success: false, message: "Status tidak valid" },
+          400,
+        );
+      }
+
+      const existing = await db.query.students.findFirst({
+        where: eq(students.id, studentId),
+      });
+
+      if (!existing) {
+        return c.json(
+          { success: false, message: "Santri tidak ditemukan" },
+          404,
+        );
+      }
+
+      const user = c.get("user");
+      const effectiveDate = body.effectiveDate
+        ? new Date(body.effectiveDate)
+        : new Date();
+
+      const reasonParts = [
+        body.destination ? String(body.destination).trim() : "",
+        body.institutionName ? String(body.institutionName).trim() : "",
+        body.notes ? String(body.notes).trim() : "",
+      ].filter(Boolean);
+      const reason =
+        reasonParts.length > 0
+          ? reasonParts.join(" — ")
+          : body.reason
+            ? String(body.reason).trim()
+            : null;
+
+      // Mark previous status history entries as no longer current
+      await db
+        .update(studentStatusHistory)
+        .set({
+          isCurrent: false,
+          effectiveTo: effectiveDate,
+        })
+        .where(
+          and(
+            eq(studentStatusHistory.studentId, studentId),
+            eq(studentStatusHistory.isCurrent, true),
+          ),
+        );
+
+      // Update student status
+      await db
+        .update(students)
+        .set({ status: body.status })
+        .where(eq(students.id, studentId));
+
+      // Record new status history entry
+      await db.insert(studentStatusHistory).values({
+        studentId,
+        status: body.status,
+        effectiveFrom: effectiveDate,
+        isCurrent: true,
+        reason,
+        createdBy: user?.userId || null,
+      });
+
+      const updated = await db.query.students.findFirst({
+        where: eq(students.id, studentId),
+      });
+
+      return c.json({
+        success: true,
+        message: "Status santri berhasil diperbarui",
+        data: updated,
+      });
+    } catch (error) {
+      console.error("Status transition error:", error);
+      return c.json(
+        { success: false, message: "Gagal mengubah status santri" },
         500,
       );
     }

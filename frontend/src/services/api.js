@@ -456,6 +456,13 @@ export const studentsApi = {
     });
   },
 
+  async updateStatus(id, data) {
+    return request(`/api/students/${id}/status-transition`, {
+      method: "POST",
+      body: data,
+    });
+  },
+
   async delete(id) {
     return request(`/api/students/${id}`, {
       method: "DELETE",

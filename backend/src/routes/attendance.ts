@@ -137,7 +137,7 @@ async function validateLocation(lat: number, lng: number, accuracy?: number, tea
   };
 }
 
-import { studentClasses } from "../db/schema/academic";
+import { classes, studentClasses } from "../db/schema/academic";
 
 // ============ STUDENT ATTENDANCE ============
 
@@ -149,6 +149,7 @@ attendanceRoute.get("/students", async (c) => {
     const endDate = c.req.query("endDate");
     const studentId = c.req.query("studentId");
     const classId = c.req.query("classId");
+    const academicYear = c.req.query("academicYear");
 
     console.log("GET /students params:", {
       date,
@@ -156,6 +157,7 @@ attendanceRoute.get("/students", async (c) => {
       endDate,
       studentId,
       classId,
+      academicYear,
     });
 
     let conditions: any[] = [];
@@ -189,6 +191,30 @@ attendanceRoute.get("/students", async (c) => {
         console.error("Error fetching class students:", classError);
         throw classError;
       }
+    } else if (academicYear) {
+      // Filter by academicYear (support both YYYY-YYYY and YYYY/YYYY formats)
+      const normalizedDash = academicYear.replace(/\//g, "-").trim();
+      const normalizedSlash = academicYear.replace(/-/g, "/").trim();
+      const yearVariants = Array.from(
+        new Set([academicYear, normalizedDash, normalizedSlash]),
+      );
+      const yearClasses = await db.query.classes.findMany({
+        where: inArray(classes.academicYear, yearVariants),
+        columns: { id: true },
+      });
+      const yearClassIds = yearClasses.map((cls) => cls.id);
+      if (yearClassIds.length === 0) {
+        return c.json({ success: true, data: [] });
+      }
+      const yearStudents = await db.query.students.findMany({
+        where: inArray(students.classId, yearClassIds),
+        columns: { id: true },
+      });
+      const studentIds = yearStudents.map((s) => s.id);
+      if (studentIds.length === 0) {
+        return c.json({ success: true, data: [] });
+      }
+      conditions.push(inArray(studentAttendances.studentId, studentIds));
     }
 
     const user = c.get("user");
