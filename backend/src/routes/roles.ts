@@ -1,10 +1,23 @@
 import { Hono } from "hono";
 import { db } from "../db";
-import { rolePermissions, userPermissions } from "../db/schema/permissions";
+import {
+  rolePermissions,
+  userPermissions,
+  structuralRolePermissions,
+} from "../db/schema/permissions";
+import {
+  structuralRoles,
+  structuralUnits,
+} from "../db/schema/structural-roles";
 import { users } from "../db/schema/users";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, asc } from "drizzle-orm";
 import { authMiddleware, requireRole, requirePermission } from "../middleware/auth";
 import { getDefaultPermission } from "../utils/permissions";
+import {
+  ensureStructuralPermissionsTable,
+  getDefaultStructuralRoleRoutes,
+  resolveUserEffectivePermissions,
+} from "../utils/effective-permissions";
 
 const rolesRoute = new Hono();
 
@@ -202,6 +215,320 @@ rolesRoute.get("/routes", authMiddleware, requirePermission("/security/roles"), 
   return c.json({ success: true, data: availableRoutes });
 });
 
+// ==================== STRUCTURAL ROLE PERMISSIONS ====================
+
+// List all structural roles with permission summary (sorted by rankLevel -> name)
+rolesRoute.get(
+  "/structural",
+  authMiddleware,
+  requirePermission("/security/roles"),
+  async (c) => {
+    try {
+      await ensureStructuralPermissionsTable();
+      const allPaths = availableRoutes.map((r) => r.path);
+
+      const rolesList = await db
+        .select({
+          id: structuralRoles.id,
+          code: structuralRoles.code,
+          name: structuralRoles.name,
+          scope: structuralRoles.scope,
+          rankLevel: structuralRoles.rankLevel,
+          description: structuralRoles.description,
+          isActive: structuralRoles.isActive,
+          unitId: structuralRoles.defaultUnitId,
+          unitName: structuralUnits.name,
+          unitCode: structuralUnits.code,
+        })
+        .from(structuralRoles)
+        .leftJoin(
+          structuralUnits,
+          eq(structuralRoles.defaultUnitId, structuralUnits.id),
+        )
+        .where(eq(structuralRoles.isActive, true))
+        .orderBy(asc(structuralRoles.rankLevel), asc(structuralRoles.name));
+
+      const savedPerms = await db.select().from(structuralRolePermissions);
+      const savedByRole = new Map<number, { total: number; allowed: number }>();
+      for (const p of savedPerms) {
+        const entry = savedByRole.get(p.structuralRoleId) || { total: 0, allowed: 0 };
+        entry.total += 1;
+        if (p.isAllowed) entry.allowed += 1;
+        savedByRole.set(p.structuralRoleId, entry);
+      }
+
+      const data = rolesList.map((role) => {
+        const saved = savedByRole.get(role.id);
+        const hasSavedConfig = Boolean(saved && saved.total > 0);
+        const allowedCount = hasSavedConfig
+          ? saved!.allowed
+          : new Set(getDefaultStructuralRoleRoutes(role.code, allPaths)).size;
+        return {
+          ...role,
+          hasSavedConfig,
+          allowedCount,
+          totalRoutes: availableRoutes.length,
+        };
+      });
+
+      return c.json({ success: true, data });
+    } catch (error) {
+      console.error("Get structural roles for permissions error:", error);
+      return c.json(
+        { success: false, message: "Gagal memuat daftar jabatan struktural" },
+        500,
+      );
+    }
+  },
+);
+
+// Get menu permissions for a specific structural role
+rolesRoute.get(
+  "/structural/:structuralRoleId/permissions",
+  authMiddleware,
+  requirePermission("/security/roles"),
+  async (c) => {
+    try {
+      await ensureStructuralPermissionsTable();
+      const structuralRoleId = parseInt(c.req.param("structuralRoleId"));
+      if (isNaN(structuralRoleId)) {
+        return c.json({ success: false, message: "ID jabatan tidak valid" }, 400);
+      }
+
+      const [roleRow] = await db
+        .select()
+        .from(structuralRoles)
+        .where(eq(structuralRoles.id, structuralRoleId));
+
+      if (!roleRow) {
+        return c.json({ success: false, message: "Jabatan struktural tidak ditemukan" }, 404);
+      }
+
+      const saved = await db
+        .select()
+        .from(structuralRolePermissions)
+        .where(eq(structuralRolePermissions.structuralRoleId, structuralRoleId));
+
+      const hasSavedConfig = saved.length > 0;
+      const savedMap = new Map(saved.map((p) => [p.routePath, Boolean(p.isAllowed)]));
+      const presetSet = new Set(
+        getDefaultStructuralRoleRoutes(
+          roleRow.code,
+          availableRoutes.map((r) => r.path),
+        ),
+      );
+
+      const data = availableRoutes.map((route) => ({
+        ...route,
+        isAllowed: hasSavedConfig
+          ? Boolean(savedMap.get(route.path))
+          : presetSet.has(route.path),
+      }));
+
+      return c.json({
+        success: true,
+        data,
+        hasSavedConfig,
+        role: roleRow,
+      });
+    } catch (error) {
+      console.error("Get structural role permissions error:", error);
+      return c.json(
+        { success: false, message: "Gagal memuat hak akses jabatan" },
+        500,
+      );
+    }
+  },
+);
+
+// Update menu permissions for a specific structural role
+rolesRoute.put(
+  "/structural/:structuralRoleId/permissions",
+  authMiddleware,
+  requirePermission("/security/roles"),
+  async (c) => {
+    try {
+      await ensureStructuralPermissionsTable();
+      const structuralRoleId = parseInt(c.req.param("structuralRoleId"));
+      if (isNaN(structuralRoleId)) {
+        return c.json({ success: false, message: "ID jabatan tidak valid" }, 400);
+      }
+
+      const [roleRow] = await db
+        .select()
+        .from(structuralRoles)
+        .where(eq(structuralRoles.id, structuralRoleId));
+      if (!roleRow) {
+        return c.json({ success: false, message: "Jabatan struktural tidak ditemukan" }, 404);
+      }
+
+      const body = await c.req.json();
+      const { permissions } = body;
+      if (!Array.isArray(permissions)) {
+        return c.json({ success: false, message: "Format permissions tidak valid" }, 400);
+      }
+
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(structuralRolePermissions)
+          .where(eq(structuralRolePermissions.structuralRoleId, structuralRoleId));
+
+        if (permissions.length > 0) {
+          const values = permissions.map((p: any) => {
+            const routeInfo = availableRoutes.find((r) => r.path === p.path);
+            return {
+              structuralRoleId,
+              routePath: p.path,
+              routeLabel: routeInfo?.label || null,
+              routeCategory: routeInfo?.category || null,
+              isAllowed: Boolean(p.isAllowed),
+            };
+          });
+          await tx.insert(structuralRolePermissions).values(values);
+        }
+      });
+
+      return c.json({
+        success: true,
+        message: `Hak akses jabatan "${roleRow.name}" berhasil disimpan`,
+      });
+    } catch (error) {
+      console.error("Update structural role permissions error:", error);
+      return c.json(
+        { success: false, message: "Gagal menyimpan hak akses jabatan" },
+        500,
+      );
+    }
+  },
+);
+
+// Copy menu permissions from another structural role
+rolesRoute.post(
+  "/structural/:structuralRoleId/copy-from/:sourceRoleId",
+  authMiddleware,
+  requirePermission("/security/roles"),
+  async (c) => {
+    try {
+      await ensureStructuralPermissionsTable();
+      const targetId = parseInt(c.req.param("structuralRoleId"));
+      const sourceId = parseInt(c.req.param("sourceRoleId"));
+      if (isNaN(targetId) || isNaN(sourceId)) {
+        return c.json({ success: false, message: "ID jabatan tidak valid" }, 400);
+      }
+
+      const [sourceRole] = await db
+        .select()
+        .from(structuralRoles)
+        .where(eq(structuralRoles.id, sourceId));
+      if (!sourceRole) {
+        return c.json({ success: false, message: "Jabatan sumber tidak ditemukan" }, 404);
+      }
+
+      const sourceSaved = await db
+        .select()
+        .from(structuralRolePermissions)
+        .where(eq(structuralRolePermissions.structuralRoleId, sourceId));
+
+      const allPaths = availableRoutes.map((r) => r.path);
+      const sourceSavedMap = new Map(
+        sourceSaved.map((p) => [p.routePath, Boolean(p.isAllowed)]),
+      );
+      const presetSet = new Set(getDefaultStructuralRoleRoutes(sourceRole.code, allPaths));
+
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(structuralRolePermissions)
+          .where(eq(structuralRolePermissions.structuralRoleId, targetId));
+
+        const values = availableRoutes.map((route) => ({
+          structuralRoleId: targetId,
+          routePath: route.path,
+          routeLabel: route.label,
+          routeCategory: route.category,
+          isAllowed:
+            sourceSaved.length > 0
+              ? Boolean(sourceSavedMap.get(route.path))
+              : presetSet.has(route.path),
+        }));
+        await tx.insert(structuralRolePermissions).values(values);
+      });
+
+      return c.json({
+        success: true,
+        message: `Hak akses berhasil disalin dari "${sourceRole.name}"`,
+      });
+    } catch (error) {
+      console.error("Copy structural role permissions error:", error);
+      return c.json(
+        { success: false, message: "Gagal menyalin hak akses jabatan" },
+        500,
+      );
+    }
+  },
+);
+
+// Initialize default presets into structural_role_permissions for roles without saved config
+rolesRoute.post(
+  "/structural/seed-presets",
+  authMiddleware,
+  requirePermission("/security/roles"),
+  async (c) => {
+    try {
+      await ensureStructuralPermissionsTable();
+      const body = await c.req.json().catch(() => ({}));
+      const overwrite = Boolean(body?.overwrite);
+
+      const activeRoles = await db
+        .select()
+        .from(structuralRoles)
+        .where(eq(structuralRoles.isActive, true));
+
+      const allPaths = availableRoutes.map((r) => r.path);
+      let seededCount = 0;
+
+      for (const roleRow of activeRoles) {
+        const existing = await db
+          .select({ id: structuralRolePermissions.id })
+          .from(structuralRolePermissions)
+          .where(eq(structuralRolePermissions.structuralRoleId, roleRow.id))
+          .limit(1);
+
+        if (existing.length > 0 && !overwrite) continue;
+
+        const presetSet = new Set(getDefaultStructuralRoleRoutes(roleRow.code, allPaths));
+        await db.transaction(async (tx) => {
+          await tx
+            .delete(structuralRolePermissions)
+            .where(eq(structuralRolePermissions.structuralRoleId, roleRow.id));
+
+          await tx.insert(structuralRolePermissions).values(
+            availableRoutes.map((route) => ({
+              structuralRoleId: roleRow.id,
+              routePath: route.path,
+              routeLabel: route.label,
+              routeCategory: route.category,
+              isAllowed: presetSet.has(route.path),
+            })),
+          );
+        });
+        seededCount += 1;
+      }
+
+      return c.json({
+        success: true,
+        message: `Preset hak akses diterapkan pada ${seededCount} jabatan struktural`,
+        data: { seededCount },
+      });
+    } catch (error) {
+      console.error("Seed structural role presets error:", error);
+      return c.json(
+        { success: false, message: "Gagal menerapkan preset hak akses jabatan" },
+        500,
+      );
+    }
+  },
+);
+
 // Get permissions for a specific role
 rolesRoute.get("/:role/permissions", authMiddleware, requirePermission("/security/roles"), async (c) => {
   try {
@@ -396,42 +723,21 @@ rolesRoute.get(
         return c.json({ success: false, message: "User not found" }, 404);
       }
 
-      // Get role permissions
-      const rolePerms = await db
-        .select()
-        .from(rolePermissions)
-        .where(eq(rolePermissions.role, user.role));
-
-      // Get user-specific overrides
-      const userPerms = await db
-        .select()
-        .from(userPermissions)
-        .where(eq(userPermissions.userId, userId));
-
-      // Build effective permissions map
-      // Start with role permissions
-      const effectiveMap = new Map<string, boolean>();
-      rolePerms.forEach((p) => {
-        effectiveMap.set(p.routePath, p.isAllowed);
-      });
-
-      // Override with user-specific permissions
-      userPerms.forEach((p) => {
-        effectiveMap.set(p.routePath, p.isAllowed);
-      });
+      const allPaths = availableRoutes.map((r) => r.path);
+      const { effectiveMap, activeStructuralRoles } =
+        await resolveUserEffectivePermissions(user.id, user.role, allPaths);
 
       // Return effective permissions
       const result = availableRoutes.map((route) => ({
         ...route,
-        isAllowed: effectiveMap.has(route.path)
-          ? effectiveMap.get(route.path)
-          : getDefaultPermission(user.role, route.path),
+        isAllowed: Boolean(effectiveMap.get(route.path)),
       }));
 
       return c.json({
         success: true,
         data: result,
         userRole: user.role,
+        activeStructuralRoles,
       });
     } catch (error) {
       console.error("Get effective permissions error:", error);
@@ -447,53 +753,22 @@ rolesRoute.get(
 rolesRoute.get("/my-permissions", authMiddleware, async (c) => {
   try {
     const currentUser = c.get("user");
+    const allPaths = availableRoutes.map((r) => r.path);
+    const { effectiveMap, activeStructuralRoles } =
+      await resolveUserEffectivePermissions(
+        currentUser.userId,
+        currentUser.role,
+        allPaths,
+      );
 
-    // Get role permissions
-    const rolePerms = await db
-      .select()
-      .from(rolePermissions)
-      .where(eq(rolePermissions.role, currentUser.role as any));
-
-    // Get user-specific overrides
-    const userPerms = await db
-      .select()
-      .from(userPermissions)
-      .where(eq(userPermissions.userId, currentUser.userId));
-
-    // Build effective permissions map
-    const effectiveMap = new Map<string, boolean>();
-    rolePerms.forEach((p) => {
-      effectiveMap.set(p.routePath, p.isAllowed);
-    });
-    userPerms.forEach((p) => {
-      effectiveMap.set(p.routePath, p.isAllowed);
-    });
-
-    // Return only allowed routes
-    // For admin, always include protected routes
     const allowedRoutes = availableRoutes
-      .filter((route) => {
-        // Admin always has access to protected routes
-        if (
-          currentUser.role === "admin" &&
-          PROTECTED_ADMIN_ROUTES.includes(route.path)
-        ) {
-          return true;
-        }
-        
-        // If has override or role perm record, use it
-        if (effectiveMap.has(route.path)) {
-          return effectiveMap.get(route.path);
-        }
-        
-        // Fallback to default permission for this role
-        return getDefaultPermission(currentUser.role, route.path);
-      })
+      .filter((route) => Boolean(effectiveMap.get(route.path)))
       .map((route) => route.path);
 
     return c.json({
       success: true,
       data: allowedRoutes,
+      activeStructuralRoles,
     });
   } catch (error) {
     console.error("Get my permissions error:", error);

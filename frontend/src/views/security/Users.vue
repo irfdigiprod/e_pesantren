@@ -63,12 +63,21 @@
       </template>
 
       <template #cell-role="{ item }">
-        <span
-          class="px-2 py-1 text-xs font-medium rounded-full"
-          :class="getRoleBadgeClass(item.role)"
-        >
-          {{ formatRole(item.role) }}
-        </span>
+        <div class="flex flex-wrap items-center gap-1">
+          <span
+            class="px-2 py-0.5 text-xs font-medium rounded-full"
+            :class="getRoleBadgeClass(item.role)"
+          >
+            {{ formatRole(item.role) }}
+          </span>
+          <span
+            v-for="sr in (item.structuralRoles || [])"
+            :key="sr.roleId"
+            class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-[#602515]/10 text-[#602515]"
+          >
+            {{ sr.roleName }}
+          </span>
+        </div>
       </template>
 
       <template #cell-isActive="{ item }">
@@ -85,7 +94,15 @@
       </template>
 
       <template #cell-actions="{ item }">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1.5">
+          <button
+            v-if="item.role !== 'student' && item.role !== 'parent'"
+            @click="openRolesModal(item)"
+            class="px-2.5 py-1.5 text-xs font-semibold text-[#602515] bg-[#602515]/10 hover:bg-[#602515]/15 rounded-lg transition-colors"
+            title="Atur Jabatan Struktural"
+          >
+            Jabatan
+          </button>
           <button
             @click="openEditModal(item)"
             class="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
@@ -114,13 +131,13 @@
               v-model="roleFilter"
               class="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-primary-500"
             >
-              <option value="">Semua Role</option>
-              <option value="student">Siswa</option>
+              <option value="">Semua Tipe Akun</option>
+              <option value="staff">Pegawai (Default)</option>
+              <option value="student">Santri</option>
               <option value="parent">Orang Tua</option>
-              <option value="teacher">Guru</option>
-              <option value="staff">Staf</option>
-              <option value="admin">Admin</option>
-              <option value="clinic">Klinik</option>
+              <option value="teacher">Guru (Lama)</option>
+              <option value="clinic">Klinik (Lama)</option>
+              <option value="admin">Administrator</option>
             </select>
           </div>
         </div>
@@ -340,12 +357,12 @@
                             required
                             class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-primary-500 focus:border-primary-500 dark:bg-gray-700 dark:text-white"
                           >
-                            <option value="student">Siswa</option>
+                            <option value="staff">Pegawai (Default)</option>
+                            <option value="student">Santri</option>
                             <option value="parent">Orang Tua</option>
-                            <option value="teacher">Guru</option>
-                            <option value="staff">Staf</option>
-                            <option value="admin">Admin</option>
-                            <option value="clinic">Klinik</option>
+                            <option value="admin">Administrator</option>
+                            <option value="teacher">Guru (Lama)</option>
+                            <option value="clinic">Klinik (Lama)</option>
                           </select>
                         </div>
                         <div>
@@ -693,6 +710,74 @@
       @close="showDeleteModal = false"
     />
 
+    <!-- Modal Atur Jabatan Struktural Pegawai -->
+    <div
+      v-if="showRolesModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+    >
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden border border-slate-200">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-bold text-slate-800">Atur Jabatan Pegawai</h3>
+            <p class="text-xs text-slate-500 mt-0.5">
+              {{ rolesModalUser?.name }} ({{ formatRole(rolesModalUser?.role) }})
+            </p>
+          </div>
+          <button @click="showRolesModal = false" class="text-slate-400 hover:text-slate-600">
+            <Icon icon="solar:close-circle-bold" class="w-6 h-6" />
+          </button>
+        </div>
+
+        <div class="p-5 overflow-y-auto space-y-4 flex-1">
+          <p class="text-xs text-slate-500">
+            Pilih satu atau lebih jabatan yang dipegang pegawai ini (mis. Guru, Bagian Keuangan, Bagian Kesehatan, Musyrif Halaqah, Security, Laundry, IT). Kosongkan semua untuk akses dasar Pegawai saja.
+          </p>
+          <div v-if="loadingAllStructuralRoles" class="py-8 text-center text-xs text-slate-400">
+            Memuat daftar jabatan...
+          </div>
+          <div v-else class="space-y-2">
+            <label
+              v-for="sr in allStructuralRoles"
+              :key="sr.id"
+              class="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer"
+            >
+              <div class="flex items-center gap-2.5 min-w-0">
+                <input
+                  type="checkbox"
+                  :value="sr.id"
+                  v-model="selectedRoleIdsForUser"
+                  class="rounded text-[#602515] focus:ring-[#602515]"
+                />
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-slate-800 truncate">{{ sr.name }}</div>
+                  <div class="text-[11px] text-slate-400 truncate">{{ sr.unitName || "Umum" }}</div>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 shrink-0">
+                Level {{ sr.rankLevel }}
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="px-5 py-3.5 border-t border-slate-200 flex justify-end gap-2 bg-slate-50">
+          <button
+            @click="showRolesModal = false"
+            class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700"
+          >
+            Batal
+          </button>
+          <button
+            @click="saveUserStructuralRoles"
+            :disabled="savingStructuralRoles"
+            class="px-4 py-2 rounded-xl bg-[#602515] hover:bg-[#7c321f] text-white text-xs font-bold disabled:opacity-50"
+          >
+            {{ savingStructuralRoles ? "Menyimpan..." : "Simpan Jabatan" }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <StatusModal
       :is-open="showStatusModal"
       :type="statusType"
@@ -952,7 +1037,7 @@ const openCreateModal = () => {
     id: null,
     name: "",
     email: "",
-    role: "student",
+    role: "staff",
     password: "",
     isActive: true,
     firstName: "",
@@ -1155,12 +1240,59 @@ const formatRole = (role) => {
   const map = {
     admin: "Administrator",
     teacher: "Guru",
-    staff: "Staf",
-    student: "Siswa",
+    staff: "Pegawai",
+    student: "Santri",
     parent: "Orang Tua",
-    clinic: "Petugas Klinik",
+    clinic: "Klinik",
   };
   return map[role] || role;
+};
+
+// Modal Atur Jabatan Struktural per Pegawai
+const showRolesModal = ref(false);
+const rolesModalUser = ref(null);
+const allStructuralRoles = ref([]);
+const loadingAllStructuralRoles = ref(false);
+const selectedRoleIdsForUser = ref([]);
+const savingStructuralRoles = ref(false);
+
+const openRolesModal = async (user) => {
+  rolesModalUser.value = user;
+  selectedRoleIdsForUser.value = (user.structuralRoles || []).map((r) => r.roleId);
+  showRolesModal.value = true;
+  if (allStructuralRoles.value.length === 0) {
+    loadingAllStructuralRoles.value = true;
+    try {
+      const { rolesApi } = await import("@/services/api");
+      const res = await rolesApi.getStructuralRoles();
+      if (res.success) allStructuralRoles.value = res.data || [];
+    } catch (e) {
+      console.error("Failed to load structural roles:", e);
+    } finally {
+      loadingAllStructuralRoles.value = false;
+    }
+  }
+};
+
+const saveUserStructuralRoles = async () => {
+  if (!rolesModalUser.value) return;
+  savingStructuralRoles.value = true;
+  try {
+    const { structuralApi } = await import("@/services/api");
+    const res = await structuralApi.syncEmployeeAssignments(
+      rolesModalUser.value.id,
+      selectedRoleIdsForUser.value
+    );
+    if (res.success) {
+      showRolesModal.value = false;
+      showStatus("success", "Berhasil", "Jabatan struktural pegawai berhasil diperbarui");
+      await fetchUsers();
+    }
+  } catch (e) {
+    showStatus("error", "Gagal", e.message || "Gagal memperbarui jabatan pegawai");
+  } finally {
+    savingStructuralRoles.value = false;
+  }
 };
 
 onMounted(() => {

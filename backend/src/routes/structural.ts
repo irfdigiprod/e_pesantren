@@ -8,6 +8,7 @@ import {
   teacherStructuralAssignments,
 } from "../db/schema/structural-roles";
 import { teachers } from "../db/schema/teachers";
+import { users } from "../db/schema/users";
 import { divisions } from "../db/schema/divisions";
 import { authMiddleware, requireRole } from "../middleware/auth";
 import {
@@ -210,6 +211,34 @@ structuralRoute.post(
           type: "unit",
           parentCode: "BAG_PENGASUHAN",
           description: "Seksi Pembinaan Asrama / Sakan",
+        },
+        {
+          code: "UNIT_IT",
+          name: "IT & Sistem Informasi",
+          type: "unit",
+          parentCode: "PPMH",
+          description: "Unit Teknologi Informasi dan Pengelolaan Sistem Pesantren",
+        },
+        {
+          code: "UNIT_KESEHATAN",
+          name: "Kesehatan / Poskestren",
+          type: "unit",
+          parentCode: "BAG_PENGASUHAN",
+          description: "Unit Layanan Kesehatan Santri dan Klinik Pesantren",
+        },
+        {
+          code: "UNIT_SECURITY",
+          name: "Keamanan / Security",
+          type: "unit",
+          parentCode: "BAG_PENGASUHAN",
+          description: "Unit Keamanan, Gerbang, dan Ketertiban Pondok",
+        },
+        {
+          code: "UNIT_LAUNDRY",
+          name: "Laundry & Kebersihan",
+          type: "unit",
+          parentCode: "PPMH",
+          description: "Unit Operasional Laundry dan Kebersihan Pesantren",
         },
       ];
 
@@ -516,8 +545,72 @@ structuralRoute.post(
           name: "PJ Perpustakaan",
           scope: "functional",
           rankLevel: 4,
+          defaultUnitCode: "PPMH",
           canBackdateTahfidz: false,
           description: "Penanggung Jawab Perpustakaan",
+        },
+        {
+          code: "KEPALA_KEUANGAN",
+          name: "Kepala Bagian Keuangan",
+          scope: "pesantren",
+          rankLevel: 2,
+          defaultUnitCode: "DIV_KEUANGAN",
+          canBackdateTahfidz: false,
+          description: "Kepala Divisi / Bagian Keuangan Pesantren",
+        },
+        {
+          code: "STAF_KEUANGAN",
+          name: "Bagian Keuangan",
+          scope: "unit",
+          rankLevel: 4,
+          defaultUnitCode: "DIV_KEUANGAN",
+          canBackdateTahfidz: false,
+          description: "Staf Administrasi Keuangan, Tabungan, dan Verifikasi Perpulangan",
+        },
+        {
+          code: "IT_ADMIN",
+          name: "Bagian IT",
+          scope: "unit",
+          rankLevel: 2,
+          defaultUnitCode: "UNIT_IT",
+          canBackdateTahfidz: false,
+          description: "Administrator IT & Sistem Informasi Pesantren",
+        },
+        {
+          code: "STAF_KESEHATAN",
+          name: "Bagian Kesehatan",
+          scope: "unit",
+          rankLevel: 4,
+          defaultUnitCode: "UNIT_KESEHATAN",
+          canBackdateTahfidz: false,
+          description: "Petugas Kesehatan / Klinik / Poskestren",
+        },
+        {
+          code: "MUSYRIF_HALAQAH",
+          name: "Musyrif Halaqah",
+          scope: "functional",
+          rankLevel: 5,
+          defaultUnitCode: "UNIT_PJ_TAHFIZH",
+          canBackdateTahfidz: false,
+          description: "Pengampu / Musyrif Halaqah Tahfizh Santri",
+        },
+        {
+          code: "SECURITY",
+          name: "Security / Keamanan",
+          scope: "unit",
+          rankLevel: 4,
+          defaultUnitCode: "UNIT_SECURITY",
+          canBackdateTahfidz: false,
+          description: "Petugas Keamanan & Pemindaian Gerbang Keluar-Masuk Santri",
+        },
+        {
+          code: "LAUNDRY",
+          name: "Bagian Laundry",
+          scope: "unit",
+          rankLevel: 4,
+          defaultUnitCode: "UNIT_LAUNDRY",
+          canBackdateTahfidz: false,
+          description: "Petugas Operasional Laundry Pesantren",
         },
       ];
 
@@ -1819,6 +1912,179 @@ structuralRoute.put(
       );
     }
   }
+);
+
+// ============================================================================
+// 5. EMPLOYEE BRIDGE (SYNC JABATAN STRUKTURAL BERDASARKAN USER ID PEGAWAI)
+// ============================================================================
+
+/**
+ * GET /api/structural/employees
+ * Daftar seluruh akun Pegawai (staff, teacher, clinic, admin) beserta jabatan struktural aktifnya.
+ */
+structuralRoute.get("/employees", requireRole("admin"), async (c) => {
+  try {
+    const empUsers = await db
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        role: users.role,
+        isActive: users.isActive,
+      })
+      .from(users)
+      .where(inArray(users.role, ["staff", "teacher", "clinic", "admin"]))
+      .orderBy(asc(users.name));
+
+    const allTeachers = await db
+      .select({ id: teachers.id, userId: teachers.userId })
+      .from(teachers);
+    const teacherByUserId = new Map<number, number>();
+    for (const t of allTeachers) {
+      if (t.userId) teacherByUserId.set(t.userId, t.id);
+    }
+
+    const activeAssignments = await db
+      .select({
+        teacherId: teacherStructuralAssignments.teacherId,
+        roleId: structuralRoles.id,
+        roleCode: structuralRoles.code,
+        roleName: structuralRoles.name,
+        rankLevel: structuralRoles.rankLevel,
+        unitName: structuralUnits.name,
+      })
+      .from(teacherStructuralAssignments)
+      .innerJoin(
+        structuralRoles,
+        eq(teacherStructuralAssignments.structuralRoleId, structuralRoles.id),
+      )
+      .leftJoin(
+        structuralUnits,
+        eq(teacherStructuralAssignments.structuralUnitId, structuralUnits.id),
+      )
+      .where(eq(teacherStructuralAssignments.status, "active"));
+
+    const rolesByTeacherId = new Map<number, typeof activeAssignments>();
+    for (const a of activeAssignments) {
+      const list = rolesByTeacherId.get(a.teacherId) || [];
+      list.push(a);
+      rolesByTeacherId.set(a.teacherId, list);
+    }
+
+    const data = empUsers.map((u) => {
+      const teacherId = teacherByUserId.get(u.id) ?? null;
+      return {
+        ...u,
+        teacherId,
+        structuralRoles: teacherId ? rolesByTeacherId.get(teacherId) || [] : [],
+      };
+    });
+
+    return c.json({ success: true, data });
+  } catch (error: any) {
+    console.error("Get structural employees error:", error);
+    return c.json(
+      { success: false, message: error.message || "Gagal memuat data pegawai" },
+      500,
+    );
+  }
+});
+
+/**
+ * PUT /api/structural/employees/:userId/sync
+ * Sinkronisasi jabatan struktural langsung berdasarkan userId (otomatis membuat profil pegawai
+ * di tabel `teachers` jika akun staff/clinic belum memilikinya).
+ */
+structuralRoute.put(
+  "/employees/:userId/sync",
+  requireRole("admin"),
+  async (c) => {
+    try {
+      const userId = parseInt(c.req.param("userId"));
+      if (isNaN(userId)) {
+        return c.json({ success: false, message: "ID user tidak valid" }, 400);
+      }
+
+      const [userRow] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, userId));
+      if (!userRow) {
+        return c.json({ success: false, message: "User tidak ditemukan" }, 404);
+      }
+
+      const body = await c.req.json();
+      const roleIds: number[] = Array.isArray(body?.structuralRoleIds)
+        ? [...new Set(body.structuralRoleIds.map(Number).filter((n: number) => Number.isInteger(n) && n > 0))]
+        : [];
+
+      let teacherId: number;
+      const existingTeacher = await db.query.teachers.findFirst({
+        where: eq(teachers.userId, userId),
+        columns: { id: true },
+      });
+
+      if (existingTeacher) {
+        teacherId = existingTeacher.id;
+      } else {
+        const [ins] = await db
+          .insert(teachers)
+          .values({
+            userId,
+            fullName: userRow.name || userRow.email,
+            email: userRow.email,
+            employeeType: userRow.role === "teacher" ? "teacher" : "staff",
+            gender: userRow.gender || "male",
+            status: userRow.isActive ? "active" : "inactive",
+          })
+          .$returningId();
+        teacherId = ins.id;
+      }
+
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(teacherStructuralAssignments)
+          .where(eq(teacherStructuralAssignments.teacherId, teacherId));
+
+        if (roleIds.length > 0) {
+          const rolesList = await tx
+            .select()
+            .from(structuralRoles)
+            .where(inArray(structuralRoles.id, roleIds));
+          const roleMap = new Map(rolesList.map((r) => [r.id, r]));
+
+          const rowsToInsert = roleIds
+            .filter((rid) => roleMap.has(rid))
+            .map((rid, idx) => ({
+              teacherId,
+              structuralRoleId: rid,
+              structuralUnitId: roleMap.get(rid)?.defaultUnitId ?? null,
+              isPrimary: idx === 0,
+              status: "active" as const,
+            }));
+
+          if (rowsToInsert.length > 0) {
+            await tx.insert(teacherStructuralAssignments).values(rowsToInsert);
+          }
+        }
+      });
+
+      return c.json({
+        success: true,
+        message: "Jabatan struktural pegawai berhasil diperbarui",
+        data: { userId, teacherId, structuralRoleIds: roleIds },
+      });
+    } catch (error: any) {
+      console.error("Sync employee structural assignments error:", error);
+      return c.json(
+        {
+          success: false,
+          message: error.message || "Gagal memperbarui jabatan struktural pegawai",
+        },
+        500,
+      );
+    }
+  },
 );
 
 export default structuralRoute;

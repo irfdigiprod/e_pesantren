@@ -8,9 +8,12 @@ import {
   mysqlEnum,
   boolean,
   unique,
+  foreignKey,
+  index,
 } from "drizzle-orm/mysql-core";
 import { teachers } from "./teachers";
 import { users } from "./users";
+import { structuralRoles } from "./structural-roles";
 
 export const permissionRequests = mysqlTable("permission_requests", {
   id: int("id").primaryKey().autoincrement(),
@@ -84,7 +87,33 @@ export const userPermissions = mysqlTable(
   })
 );
 
+// Structural Role Permissions - menu access granted by active structural roles (Jabatan Struktural)
+export const structuralRolePermissions = mysqlTable(
+  "structural_role_permissions",
+  {
+    id: int("id").primaryKey().autoincrement(),
+    structuralRoleId: int("structural_role_id").notNull(),
+    routePath: varchar("route_path", { length: 255 }).notNull(),
+    routeLabel: varchar("route_label", { length: 255 }),
+    routeCategory: varchar("route_category", { length: 100 }),
+    isAllowed: boolean("is_allowed").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
+  },
+  (table) => [
+    unique("uq_srp_role_route").on(table.structuralRoleId, table.routePath),
+    index("idx_srp_role").on(table.structuralRoleId),
+    foreignKey({
+      name: "fk_srp_structural_role",
+      columns: [table.structuralRoleId],
+      foreignColumns: [structuralRoles.id],
+    }).onDelete("cascade"),
+  ]
+);
+
 export type RolePermission = typeof rolePermissions.$inferSelect;
 export type NewRolePermission = typeof rolePermissions.$inferInsert;
 export type UserPermission = typeof userPermissions.$inferSelect;
 export type NewUserPermission = typeof userPermissions.$inferInsert;
+export type StructuralRolePermission = typeof structuralRolePermissions.$inferSelect;
+export type NewStructuralRolePermission = typeof structuralRolePermissions.$inferInsert;

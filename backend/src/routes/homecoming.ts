@@ -16,7 +16,7 @@ import {
   userPermissions,
 } from "../db/schema";
 import { authMiddleware } from "../middleware/auth";
-import { getDefaultPermission } from "../utils/permissions";
+import { checkUserRoutePermission } from "../utils/effective-permissions";
 import type { JWTPayload } from "../utils/jwt";
 
 const homecomingRoute = new Hono();
@@ -33,24 +33,7 @@ async function hasRoutePermission(
   routePath: string,
 ): Promise<boolean> {
   if (user.role === "admin") return true;
-
-  const userPerm = await db.query.userPermissions.findFirst({
-    where: and(
-      eq(userPermissions.userId, user.userId),
-      eq(userPermissions.routePath, routePath),
-    ),
-  });
-  if (userPerm) return Boolean(userPerm.isAllowed);
-
-  const rolePerm = await db.query.rolePermissions.findFirst({
-    where: and(
-      eq(rolePermissions.role, user.role as any),
-      eq(rolePermissions.routePath, routePath),
-    ),
-  });
-  if (rolePerm) return Boolean(rolePerm.isAllowed);
-
-  return getDefaultPermission(user.role, routePath);
+  return checkUserRoutePermission(user.userId, user.role, routePath);
 }
 
 async function getCapabilities(user: JWTPayload) {
