@@ -211,6 +211,13 @@
       "when": 1796620000000,
       "tag": "0029_add_homecoming_qr_module",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "5",
+      "when": 1796660000000,
+      "tag": "0030_add_structural_role_permissions",
+      "breakpoints": true
     }
   ]
 }

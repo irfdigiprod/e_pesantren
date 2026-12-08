@@ -1,4 +1,16 @@
 /**
+ * Menu dasar untuk seluruh Pegawai (SDM Pondok) sebelum ditambahkan jabatan struktural.
+ */
+export const BASE_EMPLOYEE_ROUTES = [
+  "/apps/teacher-attendance",
+  "/apps/attendance/permissions",
+  "/apps/savings",
+  "/apps/chat",
+  "/apps/user-profile",
+  "/about",
+];
+
+/**
  * Helper to get default permission for a given role and route path.
  * This ensures secure fallback permissions if the admin has not configured
  * them explicitly in the database yet.
@@ -79,10 +91,9 @@ export function getDefaultPermission(role: string, routePath: string): boolean {
     return allowedPrefixes.some((p) => routePath.startsWith(p));
   }
 
-  // General Staff permissions
+  // Pegawai (default role untuk semua SDM pondok sebelum diberi jabatan struktural)
   if (role === "staff") {
-    const allowed = ["/apps/chat", "/apps/user-profile", "/about"];
-    return allowed.includes(routePath);
+    return BASE_EMPLOYEE_ROUTES.includes(routePath);
   }
 
   // Default fallback for any undefined role is denied

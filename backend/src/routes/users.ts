@@ -1,6 +1,11 @@
 import { Hono } from "hono";
 import { db } from "../db";
-import { users, teachers } from "../db/schema";
+import {
+  users,
+  teachers,
+  structuralRoles,
+  teacherStructuralAssignments,
+} from "../db/schema";
 import { eq } from "drizzle-orm";
 import path from "path";
 import fs from "fs";
@@ -29,12 +34,49 @@ async function saveUserPhoto(file: File): Promise<string> {
   return `/api/${relativePath}`;
 }
 
-// Get all users (Admin only)
+// Get all users (Admin only) — enriched with active structural roles for employees
 usersRoute.get("/", authMiddleware, requirePermission("/security/users"), async (c) => {
   try {
-    const allUsers = await db.select().from(users).orderBy(users.name);
+    const [allUsers, allTeachers, activeAssignments] = await Promise.all([
+      db.select().from(users).orderBy(users.name),
+      db.select({ id: teachers.id, userId: teachers.userId }).from(teachers),
+      db
+        .select({
+          teacherId: teacherStructuralAssignments.teacherId,
+          roleId: structuralRoles.id,
+          roleCode: structuralRoles.code,
+          roleName: structuralRoles.name,
+          rankLevel: structuralRoles.rankLevel,
+        })
+        .from(teacherStructuralAssignments)
+        .innerJoin(
+          structuralRoles,
+          eq(teacherStructuralAssignments.structuralRoleId, structuralRoles.id),
+        )
+        .where(eq(teacherStructuralAssignments.status, "active")),
+    ]);
 
-    return c.json({ success: true, data: allUsers });
+    const teacherByUserId = new Map<number, number>();
+    for (const t of allTeachers) {
+      if (t.userId) teacherByUserId.set(t.userId, t.id);
+    }
+
+    const rolesByTeacherId = new Map<number, typeof activeAssignments>();
+    for (const a of activeAssignments) {
+      const list = rolesByTeacherId.get(a.teacherId) || [];
+      list.push(a);
+      rolesByTeacherId.set(a.teacherId, list);
+    }
+
+    const enriched = allUsers.map(({ password, ...u }) => {
+      const tid = teacherByUserId.get(u.id);
+      return {
+        ...u,
+        structuralRoles: tid ? rolesByTeacherId.get(tid) || [] : [],
+      };
+    });
+
+    return c.json({ success: true, data: enriched });
   } catch (error) {
     console.error("Fetch users error:", error);
     return c.json({ success: false, message: "Failed to fetch users" }, 500);
@@ -399,7 +441,7 @@ usersRoute.post("/", authMiddleware, requirePermission("/security/users"), async
       email,
       password,
       name,
-      role = "student",
+      role = "staff",
       isActive, // validation below
       // Profile fields
       firstName,

@@ -2256,6 +2256,38 @@ export const rolesApi = {
   async getMyPermissions() {
     return request("/api/roles/my-permissions");
   },
+
+  /**
+   * Structural Role Permissions (Hak Akses Jabatan Struktural)
+   */
+  async getStructuralRoles() {
+    return request("/api/roles/structural");
+  },
+
+  async getStructuralRolePermissions(structuralRoleId) {
+    return request(`/api/roles/structural/${structuralRoleId}/permissions`);
+  },
+
+  async updateStructuralRolePermissions(structuralRoleId, permissions) {
+    return request(`/api/roles/structural/${structuralRoleId}/permissions`, {
+      method: "PUT",
+      body: { permissions },
+    });
+  },
+
+  async copyStructuralRolePermissions(targetRoleId, sourceRoleId) {
+    return request(
+      `/api/roles/structural/${targetRoleId}/copy-from/${sourceRoleId}`,
+      { method: "POST" }
+    );
+  },
+
+  async seedStructuralPresets(overwrite = false) {
+    return request("/api/roles/structural/seed-presets", {
+      method: "POST",
+      body: { overwrite },
+    });
+  },
 };
 
 // ============================================
@@ -2562,6 +2594,15 @@ export const structuralApi = {
     return request(`/api/structural/teachers/${teacherId}/sync`, {
       method: "PUT",
       body: { assignments },
+    });
+  },
+  async getEmployees() {
+    return request("/api/structural/employees");
+  },
+  async syncEmployeeAssignments(userId, structuralRoleIds) {
+    return request(`/api/structural/employees/${userId}/sync`, {
+      method: "PUT",
+      body: { structuralRoleIds },
     });
   },
 };

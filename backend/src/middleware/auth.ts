@@ -1,9 +1,6 @@
 import type { Context, Next } from "hono";
 import { verifyToken, type JWTPayload } from "../utils/jwt";
-import { db } from "../db";
-import { rolePermissions, userPermissions } from "../db/schema/permissions";
-import { eq, and } from "drizzle-orm";
-import { getDefaultPermission } from "../utils/permissions";
+import { checkUserRoutePermission } from "../utils/effective-permissions";
 
 // Extend Hono's context to include user
 declare module "hono" {
@@ -105,57 +102,19 @@ export function requirePermission(routePath: string) {
     }
 
     try {
-      // Check user specific permissions first (override)
-      const userPerm = await db.query.userPermissions.findFirst({
-        where: and(
-          eq(userPermissions.userId, user.userId),
-          eq(userPermissions.routePath, routePath),
-        ),
-      });
-
-      if (userPerm) {
-        if (!userPerm.isAllowed) {
-          return c.json(
-            {
-              success: false,
-              message: "Forbidden: Akses ditolak oleh pengaturan user",
-            },
-            403,
-          );
-        }
-        await next();
-        return;
-      }
-
-      // Check role permissions
-      const rolePerm = await db.query.rolePermissions.findFirst({
-        where: and(
-          eq(rolePermissions.role, user.role as any),
-          eq(rolePermissions.routePath, routePath),
-        ),
-      });
-
-      if (rolePerm) {
-        if (!rolePerm.isAllowed) {
-          return c.json(
-            {
-              success: false,
-              message: "Forbidden: Akses ditolak oleh pengaturan role",
-            },
-            403,
-          );
-        }
-      } else {
-        // Fallback to default permission for the role if no DB record exists
-        if (!getDefaultPermission(user.role, routePath)) {
-          return c.json(
-            {
-              success: false,
-              message: "Forbidden: Akses ditolak oleh pengaturan default role",
-            },
-            403,
-          );
-        }
+      const allowed = await checkUserRoutePermission(
+        user.userId,
+        user.role,
+        routePath,
+      );
+      if (!allowed) {
+        return c.json(
+          {
+            success: false,
+            message: "Forbidden: Anda tidak memiliki hak akses untuk fitur ini",
+          },
+          403,
+        );
       }
 
       await next();
