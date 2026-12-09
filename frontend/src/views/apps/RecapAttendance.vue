@@ -219,45 +219,48 @@
       />
 
       <!-- Table Wrapper -->
-      <div v-else class="overflow-x-auto relative">
+      <div
+        v-else
+        class="overflow-auto relative min-h-[350px] max-h-[calc(100vh-280px)] border-t border-slate-200"
+      >
         <table class="w-full text-xs text-left whitespace-nowrap">
           <thead
-            class="bg-slate-50 text-slate-500 border-b border-slate-200 sticky top-0 z-10"
+            class="bg-slate-50 text-slate-500 border-b border-slate-200 sticky top-0 z-20 shadow-sm"
           >
             <tr>
-              <!-- Fixed Columns -->
+              <!-- Fixed Columns (Top + Left Sticky: z-30) -->
               <th
-                class="px-4 py-3 font-semibold sticky left-0 bg-slate-50 z-20 border-r border-slate-100 w-12"
+                class="px-4 py-3 font-semibold sticky left-0 top-0 bg-slate-50 z-30 border-r border-b border-slate-200 w-12"
               >
                 No
               </th>
               <th
-                class="px-4 py-3 font-semibold sticky left-12 bg-slate-50 z-20 border-r border-slate-100 w-48"
+                class="px-4 py-3 font-semibold sticky left-12 top-0 bg-slate-50 z-30 border-r border-b border-slate-200 w-48 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)]"
               >
                 Nama Guru
               </th>
               <th
-                class="px-4 py-3 font-semibold border-r border-slate-100 w-32"
+                class="px-4 py-3 font-semibold sticky top-0 bg-slate-50 z-20 border-r border-b border-slate-200 w-32"
               >
                 NIP
               </th>
               <th
-                class="px-4 py-3 font-semibold border-r border-slate-100 w-32"
+                class="px-4 py-3 font-semibold sticky top-0 bg-slate-50 z-20 border-r border-b border-slate-200 w-32"
               >
                 Divisi
               </th>
               <th
-                class="px-4 py-3 font-semibold border-r border-slate-100 w-24"
+                class="px-4 py-3 font-semibold sticky top-0 bg-slate-50 z-20 border-r border-b border-slate-200 w-24"
               >
                 Gender
               </th>
 
-              <!-- Date Columns -->
+              <!-- Date Columns (Top Sticky: z-20) -->
               <th
                 v-for="date in dateRange"
                 :key="date.iso"
-                class="px-2 py-3 font-semibold text-center border-r border-slate-200 min-w-[50px]"
-                :class="{ 'bg-rose-50 text-rose-600': isHoliday(date.obj) }"
+                class="px-2 py-3 font-semibold text-center border-r border-b border-slate-200 min-w-[50px] sticky top-0 z-20 bg-slate-50"
+                :class="{ '!bg-rose-50 text-rose-600': isHoliday(date.obj) }"
               >
                 <div class="flex flex-col items-center">
                   <span>{{ date.day }}</span>
@@ -267,28 +270,44 @@
                 </div>
               </th>
 
-              <!-- Summary Columns -->
+              <!-- Summary Columns (Top Sticky: z-20) -->
               <th
-                class="px-4 py-3 font-semibold text-center border-l border-slate-200 bg-slate-50"
+                class="px-4 py-3 font-semibold text-center border-l border-r border-b border-slate-200 bg-slate-50 sticky top-0 z-20"
               >
                 Hari Aktif
               </th>
-              <th class="px-4 py-3 font-semibold text-center">Jml Hadir</th>
-              <th class="px-4 py-3 font-semibold text-center">Jml Jam</th>
-              <th class="px-4 py-3 font-semibold text-center text-rose-600">
+              <th
+                class="px-4 py-3 font-semibold text-center border-r border-b border-slate-200 bg-slate-50 sticky top-0 z-20"
+              >
+                Jml Hadir
+              </th>
+              <th
+                class="px-4 py-3 font-semibold text-center border-r border-b border-slate-200 bg-slate-50 sticky top-0 z-20"
+              >
+                Jml Jam
+              </th>
+              <th
+                class="px-4 py-3 font-semibold text-center border-r border-b border-slate-200 bg-slate-50 sticky top-0 z-20 text-rose-600"
+              >
                 Izin Potong
               </th>
-              <th class="px-4 py-3 font-semibold text-center text-emerald-600">
+              <th
+                class="px-4 py-3 font-semibold text-center border-r border-b border-slate-200 bg-slate-50 sticky top-0 z-20 text-emerald-600"
+              >
                 Izin Tdk Potong
               </th>
-              <th class="px-4 py-3 font-semibold text-center text-purple-600">
+              <th
+                class="px-4 py-3 font-semibold text-center border-r border-b border-slate-200 bg-slate-50 sticky top-0 z-20 text-purple-600"
+              >
                 Cuti Potong
               </th>
-              <th class="px-4 py-3 font-semibold text-center text-teal-600">
+              <th
+                class="px-4 py-3 font-semibold text-center border-r border-b border-slate-200 bg-slate-50 sticky top-0 z-20 text-teal-600"
+              >
                 Cuti Tdk Potong
               </th>
               <th
-                class="px-4 py-3 font-semibold text-center bg-indigo-50 text-indigo-700"
+                class="px-4 py-3 font-semibold text-center border-b border-slate-200 bg-indigo-50 text-indigo-700 sticky top-0 z-20"
               >
                 Hari Dibayar
               </th>
@@ -298,16 +317,16 @@
             <tr
               v-for="(teacher, idx) in recapData.teachers"
               :key="teacher.id"
-              class="hover:bg-slate-50/50 transition-colors"
+              class="hover:bg-slate-50/70 transition-colors group"
             >
-              <!-- Fixed Info -->
+              <!-- Fixed Columns in Body (Left Sticky: z-10) -->
               <td
-                class="px-4 py-3 text-slate-500 sticky left-0 bg-white z-20 border-r border-slate-100"
+                class="px-4 py-3 text-slate-500 sticky left-0 bg-white group-hover:bg-slate-50 z-10 border-r border-slate-100"
               >
                 {{ idx + 1 }}
               </td>
               <td
-                class="px-4 py-3 font-medium text-slate-800 sticky left-12 bg-white z-20 border-r border-slate-100"
+                class="px-4 py-3 font-medium text-slate-800 sticky left-12 bg-white group-hover:bg-slate-50 z-10 border-r border-slate-100 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)]"
               >
                 {{ teacher.name }}
               </td>

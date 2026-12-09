@@ -33,6 +33,9 @@
         <div class="font-medium text-slate-600">
           {{ formatDate(item.date) }}
         </div>
+        <div v-if="item.examinationTime" class="text-xs text-slate-400">
+          {{ item.examinationTime }} WIB
+        </div>
       </template>
 
       <template #cell-student="{ item }">
@@ -263,16 +266,32 @@
                 }"
                 @update:modelValue="onPatientSelect"
               />
-              <div>
-                <label
-                  class="block text-xs font-semibold text-slate-500 mb-1 uppercase tracking-wider"
-                  >Tanggal Pemeriksaan</label
-                >
-                <input
-                  v-model="form.date"
-                  type="date"
-                  class="w-full border border-slate-200 rounded-lg px-4 py-2 text-sm"
-                />
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label
+                    class="block text-xs font-semibold text-slate-500 mb-1 uppercase tracking-wider"
+                    >Tanggal Pemeriksaan</label
+                  >
+                  <input
+                    v-model="form.date"
+                    type="date"
+                    class="w-full border border-slate-200 rounded-lg px-4 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label
+                    class="block text-xs font-semibold text-slate-500 mb-1 uppercase tracking-wider"
+                    >Jam Pemeriksaan</label
+                  >
+                  <input
+                    v-model="form.examinationTime"
+                    type="time"
+                    class="w-full border border-slate-200 rounded-lg px-4 py-2 text-sm"
+                  />
+                  <p class="text-[11px] text-slate-400 mt-1">
+                    Bisa diisi manual sesuai jam pemeriksaan pada catatan kertas.
+                  </p>
+                </div>
               </div>
 
               <!-- Attendance Sick Leave Toggle -->
@@ -559,24 +578,43 @@
                 Data Klinis & Penanganan
               </h4>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
+                <div class="relative">
                   <label class="block text-xs font-semibold text-slate-500 mb-1"
                     >Diagnosis (ICD-10 / Nama)</label
                   >
                   <input
                     v-model="form.diagnosis"
-                    class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                    placeholder="Diagnosis utama..."
+                    @focus="showDiagnosisDropdown = true"
+                    @input="onDiagnosisInput"
+                    @blur="hideDiagnosisDropdown"
+                    autocomplete="off"
+                    class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#602515]/20 focus:border-[#602515]"
+                    placeholder="Ketik atau pilih diagnosis utama..."
                   />
+                  <div
+                    v-if="showDiagnosisDropdown && filteredDiagnoses.length > 0"
+                    class="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-xl z-30 max-h-56 overflow-y-auto"
+                  >
+                    <button
+                      v-for="item in filteredDiagnoses"
+                      :key="item.code"
+                      type="button"
+                      @mousedown.prevent="selectDiagnosis(item)"
+                      class="w-full text-left px-3 py-2 hover:bg-slate-50 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span class="font-medium text-slate-700">{{ item.name }}</span>
+                      <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[11px] shrink-0">{{ item.code }}</span>
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-slate-500 mb-1"
-                    >Kode Diagnosis (Opsional)</label
+                    >Kode Diagnosis (ICD-10)</label
                   >
                   <input
                     v-model="form.diagnosisCode"
-                    class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                    placeholder="ICD-10 Code"
+                    class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-[#602515]/20 focus:border-[#602515]"
+                    placeholder="Otomatis / ketik ICD-10 Code"
                   />
                 </div>
               </div>
@@ -1229,6 +1267,53 @@ const route = useRoute();
 
 import PatientSelector from "@/components/clinic/PatientSelector.vue";
 import MedicineSelector from "@/components/clinic/MedicineSelector.vue";
+import { ICD10_DIAGNOSES } from "@/data/icd10.js";
+
+const showDiagnosisDropdown = ref(false);
+const filteredDiagnoses = computed(() => {
+  const q = (form.diagnosis || "").trim().toLowerCase();
+  if (!q) return ICD10_DIAGNOSES;
+  const startsWithMatches = [];
+  const containsMatches = [];
+  for (const item of ICD10_DIAGNOSES) {
+    const nameLower = item.name.toLowerCase();
+    const codeLower = item.code.toLowerCase();
+    if (nameLower.startsWith(q) || codeLower.startsWith(q)) {
+      startsWithMatches.push(item);
+    } else if (nameLower.includes(q) || codeLower.includes(q)) {
+      containsMatches.push(item);
+    }
+  }
+  return [...startsWithMatches, ...containsMatches];
+});
+
+function onDiagnosisInput() {
+  showDiagnosisDropdown.value = true;
+  const q = (form.diagnosis || "").trim().toLowerCase();
+  const exact = ICD10_DIAGNOSES.find((d) => d.name.toLowerCase() === q);
+  if (exact) {
+    form.diagnosisCode = exact.code;
+  }
+}
+
+function selectDiagnosis(item) {
+  form.diagnosis = item.name;
+  form.diagnosisCode = item.code;
+  showDiagnosisDropdown.value = false;
+}
+
+function hideDiagnosisDropdown() {
+  setTimeout(() => {
+    showDiagnosisDropdown.value = false;
+  }, 150);
+}
+
+function getCurrentTimeHHMM() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
 
 const examinations = ref([]);
 const loading = ref(false);
@@ -1293,6 +1378,7 @@ const form = reactive({
   postalCode: "",
 
   date: "",
+  examinationTime: "",
   complaint: "",
   diagnosis: "",
   treatment: "",
@@ -1529,6 +1615,7 @@ async function submitForm() {
       postalCode: form.postalCode,
 
       date: form.date,
+      examinationTime: form.examinationTime || undefined,
       complaint: form.complaint || undefined,
       diagnosis: form.diagnosis || undefined,
       treatment: form.treatment || undefined,
@@ -1827,6 +1914,7 @@ function openCreate() {
     dob: null,
 
     date: new Date().toISOString().split("T")[0],
+    examinationTime: getCurrentTimeHHMM(),
     complaint: "",
     diagnosis: "",
     treatment: "",
@@ -1900,6 +1988,7 @@ function openEdit(item) {
     complaint: item.symptoms || item.complaint,
 
     date: item.date ? new Date(item.date).toISOString().split("T")[0] : "",
+    examinationTime: item.examinationTime || "",
     createSickLeave: !!item.hasSickLeave,
     sickStartDate: item.date
       ? new Date(item.date).toISOString().split("T")[0]

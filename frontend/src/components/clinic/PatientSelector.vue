@@ -27,7 +27,11 @@
           v-model="searchQuery"
           @input="handleSearch"
           class="w-full border border-slate-200 rounded-lg pl-10 pr-4 py-2.5 text-sm focus:ring-2 focus:ring-[#602515]/20 focus:border-[#602515]"
-          :placeholder="`Ketik nama ${getLabel(modelValue.type)}...`"
+          :placeholder="
+            modelValue.type === 'student'
+              ? 'Ketik nama, kelas, NISN, atau No. Santri...'
+              : 'Ketik nama atau NIP Guru/Staff...'
+          "
         />
         <Icon
           icon="solar:magnifer-linear"
@@ -52,10 +56,22 @@
           @click="selectItem(item)"
           class="p-3 hover:bg-slate-50 cursor-pointer border-b border-slate-50 last:border-0"
         >
-          <div class="font-medium text-slate-800">{{ item.name }}</div>
-          <div class="text-xs text-slate-500">
-            {{ item.identifier ? `ID: ${item.identifier}` : "" }}
-            {{ item.classId ? `• Kelas ID: ${item.classId}` : "" }}
+          <div class="flex items-center justify-between gap-2">
+            <div class="font-medium text-slate-800">{{ item.name }}</div>
+            <span
+              v-if="item.className"
+              class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-medium shrink-0"
+            >
+              Kelas {{ item.className }}
+            </span>
+          </div>
+          <div class="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5">
+            <span v-if="item.nisSantri">No. Santri: {{ item.nisSantri }}</span>
+            <span v-if="item.nisn">NISN: {{ item.nisn }}</span>
+            <span v-if="item.identifier && item.identifier !== '-'">
+              {{ modelValue.type === 'teacher' ? 'NIP' : 'NIS' }}: {{ item.identifier }}
+            </span>
+            <span v-if="!item.className && item.classId">• Kelas ID: {{ item.classId }}</span>
           </div>
         </div>
       </div>
@@ -74,6 +90,14 @@
             </div>
             <div class="font-bold text-slate-800 text-lg">
               {{ modelValue.name }}
+            </div>
+            <div
+              v-if="modelValue.className || modelValue.nisn || modelValue.nisSantri"
+              class="text-xs text-slate-600 mt-0.5 flex flex-wrap gap-x-2"
+            >
+              <span v-if="modelValue.className" class="font-medium text-emerald-700">Kelas {{ modelValue.className }}</span>
+              <span v-if="modelValue.nisSantri">• No. Santri: {{ modelValue.nisSantri }}</span>
+              <span v-if="modelValue.nisn">• NISN: {{ modelValue.nisn }}</span>
             </div>
             <div class="text-sm text-slate-600 mt-1">
               {{ modelValue.gender === "L" ? "Ikhwan" : "Akhwat" }} •
@@ -360,7 +384,7 @@ async function handleSearch() {
     loading.value = true;
     try {
       const res = await request(
-        `/api/clinic/patients/search?type=${props.modelValue.type}&q=${searchQuery.value}`
+        `/api/clinic/patients/search?type=${props.modelValue.type}&q=${encodeURIComponent(searchQuery.value)}`
       );
       results.value = res.data || [];
     } catch (e) {
@@ -382,7 +406,9 @@ function selectItem(item) {
     dob: item.birthDate || null,
     birthPlace: item.birthPlace || "",
     bloodType: item.bloodType || "",
-    bloodType: item.bloodType || "",
+    className: item.className || "",
+    nisn: item.nisn || "",
+    nisSantri: item.nisSantri || "",
     // Pass real ID if it comes from clinic_patients (External or synced student/teacher)
     clinicPatientId: item.source === "clinic_patients" ? item.id : null,
   });

@@ -1,0 +1,103 @@
+// Master referensi ICD-10 umum untuk klinik / UKS pesantren
+export const ICD10_DIAGNOSES = [
+  // A
+  { code: "A01.0", name: "Demam Tifoid (Tipes)" },
+  { code: "A06.9", name: "Amebiasis" },
+  { code: "A09", name: "Diare / Gastroenteritis Akut" },
+  { code: "A90", name: "Demam Dengue (DBD Ringan)" },
+  { code: "A91", name: "Demam Berdarah Dengue (DBD)" },
+  // B
+  { code: "B01.9", name: "Cacar Air (Varisela)" },
+  { code: "B02.9", name: "Herpes Zoster (Dompo)" },
+  { code: "B05.9", name: "Campak (Morbili)" },
+  { code: "B26.9", name: "Gondongan (Parotitis / Mumps)" },
+  { code: "B35.3", name: "Kutu Air (Tinea Pedis)" },
+  { code: "B35.4", name: "Kurap / Kadas (Tinea Corporis)" },
+  { code: "B36.0", name: "Panu (Pitiriasis Versikolor)" },
+  { code: "B85.0", name: "Kutu Rambut (Pedikulosis Kapitis)" },
+  { code: "B86", name: "Skabies (Kudis / Gudik)" },
+  // D
+  { code: "D50.9", name: "Anemia Defisiensi Besi" },
+  { code: "D64.9", name: "Anemia" },
+  // E
+  { code: "E11.9", name: "Diabetes Melitus Tipe 2" },
+  { code: "E86", name: "Dehidrasi" },
+  // F
+  { code: "F41.9", name: "Gangguan Kecemasan (Ansietas)" },
+  { code: "F51.0", name: "Insomnia (Susah Tidur)" },
+  // G
+  { code: "G43.9", name: "Migrain (Sakit Kepala Sebelah)" },
+  { code: "G44.2", name: "Sakit Kepala Tegang (Tension Headache)" },
+  // H
+  { code: "H10.9", name: "Konjungtivitis (Sakit Mata Merah)" },
+  { code: "H11.0", name: "Pterigium" },
+  { code: "H52.1", name: "Miopia (Rabun Jauh)" },
+  { code: "H60.9", name: "Otitis Eksterna (Infeksi Telinga Luar)" },
+  { code: "H61.2", name: "Serumen Prop (Kotoran Telinga Menumpuk)" },
+  { code: "H66.9", name: "Otitis Media (Infeksi Telinga Tengah)" },
+  { code: "H81.1", name: "Vertigo" },
+  // I
+  { code: "I10", name: "Hipertensi (Tekanan Darah Tinggi)" },
+  { code: "I95.9", name: "Hipotensi (Tekanan Darah Rendah)" },
+  // J
+  { code: "J00", name: "Common Cold / Pilek (Nasofaringitis Akut)" },
+  { code: "J01.9", name: "Sinusitis Akut" },
+  { code: "J02.9", name: "Faringitis Akut (Radang Tenggorokan)" },
+  { code: "J03.9", name: "Tonsilitis Akut (Radang Amandel)" },
+  { code: "J04.0", name: "Laringitis Akut (Suara Serak)" },
+  { code: "J06.9", name: "ISPA (Infeksi Saluran Pernapasan Akut)" },
+  { code: "J11.1", name: "Flu / Influenza" },
+  { code: "J20.9", name: "Bronkitis Akut" },
+  { code: "J30.4", name: "Rinitis Alergi (Alergi Hidung / Bersin)" },
+  { code: "J45.9", name: "Asma Bronkial (Sesak Napas)" },
+  // K
+  { code: "K02.9", name: "Karies Gigi (Gigi Berlubang)" },
+  { code: "K04.7", name: "Abses Gigi / Bengkak Gusi" },
+  { code: "K05.0", name: "Gingivitis Akut (Radang Gusi)" },
+  { code: "K08.8", name: "Sakit Gigi" },
+  { code: "K12.0", name: "Sariawan (Stomatitis Aftosa)" },
+  { code: "K21.9", name: "GERD (Asam Lambung Naik)" },
+  { code: "K29.7", name: "Gastritis / Maag" },
+  { code: "K30", name: "Dispepsia (Kembung / Nyeri Ulu Hati)" },
+  { code: "K59.0", name: "Konstipasi (Sembelit / Susah BAB)" },
+  { code: "K59.1", name: "Flatulensi / Perut Kembung" },
+  { code: "K60.2", name: "Fissura Ani" },
+  { code: "K64.9", name: "Hemoroid (Wasir / Ambeien)" },
+  // L
+  { code: "L01.0", name: "Impetigo (Infeksi Kulit Bernanah)" },
+  { code: "L02.9", name: "Furunkel / Bisul / Abses Kulit" },
+  { code: "L03.9", name: "Selulitis" },
+  { code: "L20.9", name: "Dermatitis Atopik (Eksim)" },
+  { code: "L23.9", name: "Dermatitis Kontak Alergi" },
+  { code: "L30.9", name: "Dermatitis / Gatal-gatal Kulit" },
+  { code: "L50.9", name: "Urtikaria (Biduran / Kaligata)" },
+  { code: "L70.0", name: "Jerawat (Akne Vulgaris)" },
+  // M
+  { code: "M54.5", name: "Nyeri Punggung Bawah (Low Back Pain)" },
+  { code: "M62.4", name: "Kram Otot" },
+  { code: "M79.1", name: "Mialgia (Nyeri Otot / Pegal-pegal)" },
+  // N
+  { code: "N39.0", name: "Infeksi Saluran Kemih (ISK)" },
+  { code: "N94.6", name: "Dismenore (Nyeri Haid)" },
+  // R
+  { code: "R05", name: "Batuk" },
+  { code: "R07.4", name: "Nyeri Dada" },
+  { code: "R10.4", name: "Nyeri Perut / Kolik Abdomen" },
+  { code: "R11", name: "Mual dan Muntah" },
+  { code: "R42", name: "Pusing / Kliyengan" },
+  { code: "R50.9", name: "Febris (Demam)" },
+  { code: "R51", name: "Sefalgia (Sakit Kepala)" },
+  { code: "R53", name: "Malaise / Lemas / Kelelahan" },
+  { code: "R55", name: "Sinkop (Pingsan)" },
+  // S & T
+  { code: "S00.9", name: "Luka Lecet / Memar Kepala" },
+  { code: "S61.9", name: "Luka Terbuka / Robek Tangan atau Jari" },
+  { code: "S80.9", name: "Memar / Cedera Tungkai Bawah" },
+  { code: "S93.4", name: "Keseleo Pergelangan Kaki (Sprain)" },
+  { code: "T14.0", name: "Luka Lecet / Vulnus Excoriatum" },
+  { code: "T14.1", name: "Luka Terbuka / Vulnus Laceratum" },
+  { code: "T30.0", name: "Luka Bakar Ringan" },
+  { code: "T78.4", name: "Reaksi Alergi" },
+  // Z
+  { code: "Z00.0", name: "Pemeriksaan Kesehatan Umum (Check-Up)" },
+];

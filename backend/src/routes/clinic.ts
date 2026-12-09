@@ -65,18 +65,32 @@ clinicRoute.get("/patients/search", async (c) => {
           name: students.fullName,
           refId: students.id, // for frontend consistency
           identifier: students.nis,
+          nis: students.nis,
+          nisn: students.nisn,
+          nisSantri: students.nisSantri,
           gender: students.gender,
           address: students.address,
+          phone: students.phone,
+          birthDate: students.birthDate,
+          birthPlace: students.birthPlace,
           classId: students.classId,
+          className: classes.name,
         })
         .from(students)
+        .leftJoin(classes, eq(students.classId, classes.id))
         .where(
           and(
-            or(like(students.fullName, `%${q}%`), like(students.nis, `%${q}%`)),
+            or(
+              like(students.fullName, `%${q}%`),
+              like(students.nis, `%${q}%`),
+              like(students.nisn, `%${q}%`),
+              like(students.nisSantri, `%${q}%`),
+              like(classes.name, `%${q}%`),
+            ),
             genderScope ? eq(students.gender, genderScope) : undefined,
           ),
         )
-        .limit(10);
+        .limit(15);
 
       results.push(
         ...studentResults.map((s) => ({
@@ -1246,7 +1260,11 @@ clinicRoute.get("/examinations", async (c) => {
     query = query.where(and(...conditions));
   }
 
-  const queryWithOrder = query.orderBy(desc(healthExaminations.examinationDate));
+  const queryWithOrder = query.orderBy(
+    desc(healthExaminations.examinationDate),
+    desc(healthExaminations.examinationTime),
+    desc(healthExaminations.id),
+  );
   const parsedLimit = limit ? parseInt(limit) : 50;
   const list = (limit === "all" || limit === "0" || parsedLimit <= 0)
     ? await queryWithOrder
@@ -1480,6 +1498,7 @@ clinicRoute.post(
         patientId: body.refId,
 
         examinationDate: body.date ? new Date(body.date) : new Date(),
+        examinationTime: body.examinationTime || body.time || null,
 
         diagnosis: body.diagnosis,
         treatment: body.treatment,
@@ -1696,6 +1715,7 @@ clinicRoute.put(
             patientType: body.patientType,
             patientId: body.refId,
             examinationDate: body.date ? new Date(body.date) : new Date(),
+            examinationTime: body.examinationTime ?? body.time ?? null,
 
             diagnosis: body.diagnosis,
             treatment: body.treatment,
