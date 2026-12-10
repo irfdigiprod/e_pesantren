@@ -237,6 +237,16 @@ const groupedMenuItems = [
         icon: "solar:home-smile-line-duotone",
         route: "/mobile-dashboard/student-leaves",
       },
+      {
+        label: "Kepulangan",
+        icon: "solar:qr-code-line-duotone",
+        route: "/mobile-dashboard/homecoming",
+      },
+      {
+        label: "Keuangan Kepulangan",
+        icon: "solar:wallet-money-line-duotone",
+        route: "/mobile-dashboard/homecoming-finance",
+      },
     ],
   },
   {
@@ -500,6 +510,8 @@ function isRouteAllowed(route) {
     "/mobile-dashboard/attendance": "/apps/teacher-attendance",
     "/mobile-dashboard/student-attendance": "/apps/attendance",
     "/mobile-dashboard/student-leaves": "/apps/students/leaves",
+    "/mobile-dashboard/homecoming": "/apps/homecoming",
+    "/mobile-dashboard/homecoming-finance": "/apps/homecoming/finance",
     "/mobile-dashboard/students/alumni": "/apps/students",
     "/mobile-dashboard/students/mutasi": "/apps/students",
     "/mobile-dashboard/attendance-recap": "/apps/attendance-recap",

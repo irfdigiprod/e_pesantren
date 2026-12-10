@@ -12,6 +12,7 @@ import {
   parents,
   users,
   settings,
+  academicPeriods,
   rolePermissions,
   userPermissions,
 } from "../db/schema";
@@ -108,9 +109,17 @@ function extractRows(rawResult: any): any[] {
   return [];
 }
 
+function academicYearVariants(year: string): string[] {
+  const trimmed = year.trim();
+  if (!trimmed) return [];
+  return Array.from(
+    new Set([trimmed, trimmed.replace(/\//g, "-"), trimmed.replace(/-/g, "/")]),
+  );
+}
+
 async function generateCardsForPeriod(
   periodId: number,
-  options?: { gender?: string; classIds?: number[] },
+  options?: { gender?: string; classIds?: number[]; academicYear?: string | null },
 ) {
   const conditions: any[] = [eq(students.status, "active")];
   if (options?.gender && (options.gender === "male" || options.gender === "female")) {
@@ -118,6 +127,19 @@ async function generateCardsForPeriod(
   }
   if (options?.classIds && options.classIds.length > 0) {
     conditions.push(inArray(students.classId, options.classIds));
+  } else if (options?.academicYear) {
+    const variants = academicYearVariants(options.academicYear);
+    if (variants.length > 0) {
+      const yearClasses = await db
+        .select({ id: classes.id })
+        .from(classes)
+        .where(inArray(classes.academicYear, variants));
+      const yearClassIds = yearClasses.map((c) => c.id);
+      if (yearClassIds.length === 0) {
+        return { created: 0, total: 0 };
+      }
+      conditions.push(inArray(students.classId, yearClassIds));
+    }
   }
 
   const activeStudents = await db
@@ -187,12 +209,31 @@ homecomingRoute.get("/periods", async (c) => {
   const user = c.get("user");
   const caps = await getCapabilities(user);
   if (!caps.canManageKesantrian && !caps.canManageFinance) {
-    return forbidden(c, "Anda tidak memiliki akses ke modul Perpulangan");
+    return forbidden(c, "Anda tidak memiliki akses ke modul Kepulangan");
+  }
+
+  const academicYear = (c.req.query("academicYear") || "").trim();
+  const semesterParam = c.req.query("semester");
+  const genderParam = (c.req.query("gender") || "").trim();
+
+  const periodConditions: any[] = [];
+  if (academicYear) {
+    const variants = academicYearVariants(academicYear);
+    if (variants.length > 0) {
+      periodConditions.push(inArray(homecomingPeriods.academicYear, variants));
+    }
+  }
+  if (semesterParam && !Number.isNaN(Number(semesterParam))) {
+    periodConditions.push(eq(homecomingPeriods.semester, Number(semesterParam)));
+  }
+  if (genderParam === "all" || genderParam === "male" || genderParam === "female") {
+    periodConditions.push(eq(homecomingPeriods.gender, genderParam));
   }
 
   const periods = await db
     .select()
     .from(homecomingPeriods)
+    .where(periodConditions.length > 0 ? and(...periodConditions) : undefined)
     .orderBy(desc(homecomingPeriods.createdAt), desc(homecomingPeriods.id));
 
   // Aggregate summary counts per period
@@ -234,7 +275,7 @@ homecomingRoute.get("/periods", async (c) => {
 homecomingRoute.post("/periods", async (c) => {
   const user = c.get("user");
   if (!(await hasRoutePermission(user, ROUTE_KESANTRIAN))) {
-    return forbidden(c, "Hanya admin/petugas kesantrian yang dapat membuat periode perpulangan");
+    return forbidden(c, "Hanya admin/petugas kesantrian yang dapat membuat periode kepulangan");
   }
 
   const body = await c.req.json();
@@ -247,6 +288,27 @@ homecomingRoute.post("/periods", async (c) => {
   const status = ["draft", "active", "closed"].includes(body.status)
     ? (body.status as "draft" | "active" | "closed")
     : "active";
+  const gender: "all" | "male" | "female" =
+    body.gender === "male" || body.gender === "female" ? body.gender : "all";
+
+  let academicYear: string | null = body.academicYear
+    ? String(body.academicYear).trim()
+    : null;
+  let semester: number | null =
+    body.semester !== undefined && body.semester !== null && body.semester !== ""
+      ? Number(body.semester)
+      : null;
+
+  if (!academicYear || !semester) {
+    const activeAcademic = await db.query.academicPeriods.findFirst({
+      where: eq(academicPeriods.status, "active"),
+      orderBy: [desc(academicPeriods.academicYear), desc(academicPeriods.semester)],
+    });
+    if (activeAcademic) {
+      if (!academicYear) academicYear = activeAcademic.academicYear;
+      if (!semester) semester = activeAcademic.semester;
+    }
+  }
 
   if (!name || !departureDate || !returnDeadlineDate) {
     return c.json(
@@ -268,6 +330,9 @@ homecomingRoute.post("/periods", async (c) => {
       returnDeadlineDate: new Date(`${returnDeadlineDate}T00:00:00Z`),
       returnDeadlineTime,
       status,
+      gender,
+      academicYear,
+      semester,
       createdBy: user.userId,
     })
     .$returningId();
@@ -278,7 +343,8 @@ homecomingRoute.post("/periods", async (c) => {
 
   if (autoGenerate) {
     generated = await generateCardsForPeriod(periodId, {
-      gender: body.gender,
+      gender,
+      academicYear,
       classIds: Array.isArray(body.classIds) ? body.classIds.map(Number) : undefined,
     });
   }
@@ -291,7 +357,7 @@ homecomingRoute.post("/periods", async (c) => {
   return c.json(
     {
       success: true,
-      message: `Periode perpulangan berhasil dibuat untuk ${generated.created} santri aktif`,
+      message: `Periode kepulangan berhasil dibuat untuk ${generated.created} santri aktif`,
       data: {
         ...period,
         departureDate: formatDateOnly(period.departureDate),
@@ -396,7 +462,10 @@ homecomingRoute.post("/periods/:id/sync-students", async (c) => {
     return c.json({ success: false, message: "Periode tidak ditemukan" }, 404);
   }
 
-  const result = await generateCardsForPeriod(id);
+  const result = await generateCardsForPeriod(id, {
+    gender: existing.gender,
+    academicYear: existing.academicYear,
+  });
   return c.json({
     success: true,
     message:
@@ -503,7 +572,18 @@ homecomingRoute.get("/periods/:id/cards", async (c) => {
     .where(and(...conditions))
     .orderBy(asc(classes.name), asc(students.fullName));
 
-  // Period-wide summary (unfiltered)
+  const categoryConditions: any[] = [eq(homecomingCards.periodId, periodId)];
+  if (classId && !Number.isNaN(Number(classId))) {
+    categoryConditions.push(eq(students.classId, Number(classId)));
+  }
+  if (roomId && !Number.isNaN(Number(roomId))) {
+    categoryConditions.push(eq(students.roomId, Number(roomId)));
+  }
+  if (gender === "male" || gender === "female") {
+    categoryConditions.push(eq(students.gender, gender));
+  }
+
+  // Summary reflects active category filters (gender, class, room)
   const [summaryRow] = await db
     .select({
       total: sql<number>`COUNT(*)`,
@@ -517,7 +597,8 @@ homecomingRoute.get("/periods/:id/cards", async (c) => {
       lateCount: sql<number>`SUM(CASE WHEN ${homecomingCards.lateMinutes} > 0 THEN 1 ELSE 0 END)`,
     })
     .from(homecomingCards)
-    .where(eq(homecomingCards.periodId, periodId));
+    .innerJoin(students, eq(homecomingCards.studentId, students.id))
+    .where(and(...categoryConditions));
 
   // Hide internal financeNote if caller does not have Finance permission
   const sanitizedRows = rows.map((r) => ({
@@ -617,6 +698,7 @@ homecomingRoute.get("/periods/:id/print-cards", async (c) => {
     "institution_phone",
     "letterhead_image",
     "letterhead_kesantrian",
+    "letterhead_kepulangan",
   ];
   const settingRows = await db
     .select()
@@ -1352,6 +1434,81 @@ homecomingRoute.get("/periods/:id/logs", async (c) => {
   }));
 
   return c.json({ success: true, data: sanitized });
+});
+
+// ==================== KOP SURAT KEPULANGAN ====================
+
+homecomingRoute.get("/kop-settings", async (c) => {
+  const user = c.get("user");
+  const caps = await getCapabilities(user);
+  if (!caps.canManageKesantrian && !caps.canManageFinance) {
+    return forbidden(c);
+  }
+
+  const keys = ["letterhead_kepulangan", "letterhead_kesantrian", "letterhead_image"];
+  const rows = await db.select().from(settings).where(inArray(settings.key, keys));
+  const map = rows.reduce((acc, r) => {
+    acc[r.key] = r.value || "";
+    return acc;
+  }, {} as Record<string, string>);
+
+  const kepulanganLogo = map.letterhead_kepulangan || "";
+  const kesantrianLogo = map.letterhead_kesantrian || "";
+  const academicLogo = map.letterhead_image || "";
+  const activeLogo = kepulanganLogo || kesantrianLogo || academicLogo || "";
+  const source = kepulanganLogo
+    ? "kepulangan"
+    : kesantrianLogo
+      ? "kesantrian"
+      : academicLogo
+        ? "academic"
+        : "none";
+
+  return c.json({
+    success: true,
+    data: {
+      kepulanganLogo,
+      kesantrianLogo,
+      academicLogo,
+      activeLogo,
+      source,
+    },
+  });
+});
+
+homecomingRoute.put("/kop-settings", async (c) => {
+  const user = c.get("user");
+  if (!(await hasRoutePermission(user, ROUTE_KESANTRIAN))) {
+    return forbidden(c, "Hanya admin/petugas kesantrian yang dapat mengatur kop surat kartu");
+  }
+
+  const body = await c.req.json();
+  const value = String(body.logoUrl || "").trim();
+
+  const existing = await db
+    .select()
+    .from(settings)
+    .where(eq(settings.key, "letterhead_kepulangan"));
+
+  if (existing.length === 0) {
+    await db.insert(settings).values({
+      key: "letterhead_kepulangan",
+      value,
+      description: "Gambar Kop Surat Kartu Kepulangan Santri",
+    });
+  } else {
+    await db
+      .update(settings)
+      .set({ value })
+      .where(eq(settings.key, "letterhead_kepulangan"));
+  }
+
+  return c.json({
+    success: true,
+    message: value
+      ? "Kop surat kartu kepulangan berhasil disimpan"
+      : "Kop surat kartu dikembalikan ke pengaturan kop yang sudah ada",
+  });
 });
 
 export default homecomingRoute;

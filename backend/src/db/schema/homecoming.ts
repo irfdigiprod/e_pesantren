@@ -28,6 +28,11 @@ export const homecomingPeriods = mysqlTable(
     status: mysqlEnum("status", ["draft", "active", "closed"])
       .default("active")
       .notNull(),
+    gender: mysqlEnum("gender", ["all", "male", "female"])
+      .default("all")
+      .notNull(),
+    academicYear: varchar("academic_year", { length: 20 }),
+    semester: int("semester"),
     createdBy: int("created_by"),
     createdAt: timestamp("created_at").defaultNow(),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),

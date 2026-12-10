@@ -2623,8 +2623,12 @@ export const homecomingApi = {
     return request("/api/homecoming/me/capabilities");
   },
 
-  async getPeriods() {
-    return request("/api/homecoming/periods");
+  async getPeriods(params = {}) {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== "" && v !== null && v !== undefined)
+    );
+    const query = new URLSearchParams(cleanParams).toString();
+    return request(query ? `/api/homecoming/periods?${query}` : "/api/homecoming/periods");
   },
 
   async createPeriod(data) {
@@ -2705,5 +2709,16 @@ export const homecomingApi = {
 
   async getLogs(periodId, limit = 100) {
     return request(`/api/homecoming/periods/${periodId}/logs?limit=${limit}`);
+  },
+
+  async getKopSettings() {
+    return request("/api/homecoming/kop-settings");
+  },
+
+  async updateKopSettings(logoUrl) {
+    return request("/api/homecoming/kop-settings", {
+      method: "PUT",
+      body: { logoUrl },
+    });
   },
 };

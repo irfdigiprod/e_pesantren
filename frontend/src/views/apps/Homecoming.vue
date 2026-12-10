@@ -3,7 +3,14 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { useRoute } from "vue-router";
 import { Icon } from "@iconify/vue";
 import Swal from "sweetalert2";
-import { homecomingApi, academicApi, roomsApi } from "@/services/api";
+import {
+  homecomingApi,
+  academicApi,
+  academicSettingsApi,
+  roomsApi,
+  uploadApi,
+  BASE_URL,
+} from "@/services/api";
 import HomecomingCardPrintModal from "@/components/homecoming/HomecomingCardPrintModal.vue";
 
 const route = useRoute();
@@ -21,6 +28,53 @@ const periods = ref([]);
 const selectedPeriodId = ref(null);
 const classesList = ref([]);
 const roomsList = ref([]);
+const academicPeriodsList = ref([]);
+const activeAcademicPeriod = ref(null);
+
+const filterPeriodYear = ref("");
+const filterPeriodSemester = ref("");
+const filterPeriodGender = ref("");
+
+const academicYearOptions = computed(() => {
+  const set = new Set();
+  for (const ap of academicPeriodsList.value) {
+    const val = typeof ap === "string" ? ap : ap?.academicYear || ap?.year;
+    if (val) set.add(val);
+  }
+  for (const p of periods.value) {
+    if (p.academicYear) set.add(p.academicYear);
+  }
+  return Array.from(set);
+});
+
+function parseSemesterNumber(val) {
+  if (val === 1 || val === "1" || String(val).toLowerCase() === "ganjil") return 1;
+  if (val === 2 || val === "2" || String(val).toLowerCase() === "genap") return 2;
+  return 1;
+}
+
+function normalizeYear(y) {
+  return String(y || "").replace(/-/g, "/").trim();
+}
+
+const filteredPeriods = computed(() => {
+  return periods.value.filter((p) => {
+    if (filterPeriodYear.value && p.academicYear) {
+      if (normalizeYear(p.academicYear) !== normalizeYear(filterPeriodYear.value)) {
+        return false;
+      }
+    } else if (filterPeriodYear.value && !p.academicYear) {
+      return false;
+    }
+    if (filterPeriodSemester.value && Number(p.semester) !== Number(filterPeriodSemester.value)) {
+      return false;
+    }
+    if (filterPeriodGender.value && p.gender !== filterPeriodGender.value) {
+      return false;
+    }
+    return true;
+  });
+});
 
 const selectedPeriod = computed(
   () => periods.value.find((p) => p.id === selectedPeriodId.value) || null
@@ -43,6 +97,7 @@ const summary = ref({
 const searchQuery = ref("");
 const filterClassId = ref("");
 const filterRoomId = ref("");
+const filterGender = ref("");
 const filterFinanceStatus = ref("");
 const filterDepartureStatus = ref("");
 const filterArrivalStatus = ref("");
@@ -85,6 +140,9 @@ const periodSubmitting = ref(false);
 const periodForm = ref({
   name: "",
   description: "",
+  gender: "all",
+  academicYear: "",
+  semester: 1,
   departureDate: "",
   departureTime: "08:00",
   returnDeadlineDate: "",
@@ -93,6 +151,17 @@ const periodForm = ref({
 });
 
 const showPrintModal = ref(false);
+
+// Kop Surat Modal
+const showKopModal = ref(false);
+const kopUploading = ref(false);
+const kopSettings = ref({
+  kepulanganLogo: "",
+  kesantrianLogo: "",
+  academicLogo: "",
+  activeLogo: "",
+  source: "none",
+});
 
 function playBeep(type) {
   try {
@@ -181,18 +250,40 @@ async function init() {
       return;
     }
 
-    const [pRes, cRes, rRes] = await Promise.all([
+    const [pRes, cRes, rRes, apRes, activeApRes] = await Promise.all([
       homecomingApi.getPeriods(),
       academicApi.getClasses().catch(() => ({ data: [] })),
       roomsApi.getAll().catch(() => ({ data: [] })),
+      academicSettingsApi.getAcademicYears().catch(() => ({ data: [] })),
+      academicSettingsApi.getActive().catch(() => ({ data: null })),
     ]);
 
     periods.value = pRes.data || [];
     classesList.value = cRes.data || [];
     roomsList.value = rRes.data || [];
+    academicPeriodsList.value = apRes.data || [];
+    activeAcademicPeriod.value = activeApRes.data || null;
 
-    if (periods.value.length > 0) {
-      const active = periods.value.find((p) => p.status === "active") || periods.value[0];
+    if (activeAcademicPeriod.value?.academicYear) {
+      const hasMatchingYear = periods.value.some(
+        (p) =>
+          p.academicYear &&
+          normalizeYear(p.academicYear) ===
+            normalizeYear(activeAcademicPeriod.value.academicYear)
+      );
+      if (hasMatchingYear) {
+        filterPeriodYear.value = activeAcademicPeriod.value.academicYear;
+        const activeSem = parseSemesterNumber(activeAcademicPeriod.value.semester);
+        if (periods.value.some((p) => Number(p.semester) === activeSem)) {
+          filterPeriodSemester.value = String(activeSem);
+        }
+      }
+    }
+
+    if (filteredPeriods.value.length > 0) {
+      const active =
+        filteredPeriods.value.find((p) => p.status === "active") ||
+        filteredPeriods.value[0];
       selectedPeriodId.value = active.id;
       await Promise.all([loadCards(), loadLogs()]);
     }
@@ -224,6 +315,7 @@ async function loadCards() {
       search: searchQuery.value.trim(),
       classId: filterClassId.value,
       roomId: filterRoomId.value,
+      gender: filterGender.value,
       financeStatus: filterFinanceStatus.value,
       departureStatus: filterDepartureStatus.value,
       arrivalStatus: filterArrivalStatus.value,
@@ -256,6 +348,18 @@ async function loadLogs() {
     loadingLogs.value = false;
   }
 }
+
+watch(filteredPeriods, (list) => {
+  if (list.length === 0) {
+    selectedPeriodId.value = null;
+    cards.value = [];
+    return;
+  }
+  if (!list.some((p) => p.id === selectedPeriodId.value)) {
+    const active = list.find((p) => p.status === "active") || list[0];
+    selectedPeriodId.value = active.id;
+  }
+});
 
 watch(selectedPeriodId, () => {
   selectedCardIds.value = [];
@@ -302,6 +406,9 @@ function openCreatePeriodModal() {
   periodForm.value = {
     name: "",
     description: "",
+    gender: "all",
+    academicYear: activeAcademicPeriod.value?.academicYear || "",
+    semester: parseSemesterNumber(activeAcademicPeriod.value?.semester),
     departureDate: toIso(today),
     departureTime: "08:00",
     returnDeadlineDate: toIso(nextWeek),
@@ -309,6 +416,80 @@ function openCreatePeriodModal() {
     status: "active",
   };
   showPeriodModal.value = true;
+}
+
+function resolveKopUrl(path) {
+  if (!path) return "";
+  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:")) {
+    return path;
+  }
+  const origin = BASE_URL || window.location.origin;
+  if (path.startsWith("/api/")) return `${origin}${path}`;
+  if (path.startsWith("/uploads/")) return `${origin}/api${path}`;
+  if (path.startsWith("uploads/")) return `${origin}/api/${path}`;
+  return `${origin}/api/uploads/${path.replace(/^\/+/, "")}`;
+}
+
+async function openKopModal() {
+  showKopModal.value = true;
+  try {
+    const res = await homecomingApi.getKopSettings();
+    if (res.success && res.data) {
+      kopSettings.value = res.data;
+    }
+  } catch (err) {
+    console.warn("Load kop settings warning:", err);
+  }
+}
+
+async function handleKopUpload(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) {
+    Swal.fire("Ukuran Terlalu Besar", "Ukuran maksimal file gambar adalah 5MB.", "warning");
+    return;
+  }
+  kopUploading.value = true;
+  try {
+    const upRes = await uploadApi.upload(file);
+    const filePath = upRes?.data?.filePath || upRes?.data?.url || upRes?.filePath;
+    if (!upRes.success || !filePath) {
+      throw new Error(upRes.message || "Gagal mengunggah gambar");
+    }
+    await homecomingApi.updateKopSettings(filePath);
+    await openKopModal();
+    Swal.fire({
+      icon: "success",
+      title: "Kop Surat Diperbarui",
+      text: "Gambar kop surat baru siap digunakan pada kartu kepulangan.",
+      timer: 2000,
+      showConfirmButton: false,
+    });
+  } catch (err) {
+    Swal.fire("Gagal Upload", err.message || "Gagal mengupload gambar kop surat.", "error");
+  } finally {
+    kopUploading.value = false;
+    e.target.value = "";
+  }
+}
+
+async function applyKopPath(path, label) {
+  kopUploading.value = true;
+  try {
+    await homecomingApi.updateKopSettings(path);
+    await openKopModal();
+    Swal.fire({
+      icon: "success",
+      title: "Kop Surat Dipilih",
+      text: `Kartu kepulangan sekarang menggunakan ${label}.`,
+      timer: 1800,
+      showConfirmButton: false,
+    });
+  } catch (err) {
+    Swal.fire("Gagal", err.message || "Gagal menyimpan pilihan kop surat.", "error");
+  } finally {
+    kopUploading.value = false;
+  }
 }
 
 async function submitCreatePeriod() {
@@ -624,7 +805,7 @@ onUnmounted(() => {
     <!-- Loading -->
     <div v-if="loadingInit" class="flex flex-col items-center justify-center py-24 text-slate-500">
       <Icon icon="svg-spinners:ring-resize" class="w-9 h-9 text-[#602515] mb-3" />
-      <p class="text-sm font-medium">Memuat data perpulangan...</p>
+      <p class="text-sm font-medium">Memuat data kepulangan...</p>
     </div>
 
     <!-- No Access -->
@@ -645,23 +826,23 @@ onUnmounted(() => {
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 px-2 md:px-0">
         <div>
           <h1 class="text-xl font-bold text-slate-800">
-            Perpulangan &amp; Kedatangan Santri
+            Kepulangan &amp; Kedatangan Santri
           </h1>
           <p class="text-sm text-slate-500">
-            Kelola periode perpulangan, cetak kartu santri, status keuangan, dan pemindaian keluar-masuk pondok.
+            Kelola periode kepulangan, cetak kartu santri, status keuangan, dan pemindaian keluar-masuk pondok.
           </p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <select
-            v-if="periods.length > 0"
-            v-model="selectedPeriodId"
-            class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 min-w-[220px] shadow-xs"
+          <button
+            v-if="capabilities.canManageKesantrian"
+            @click="openKopModal"
+            class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 shadow-xs"
+            title="Atur Kop Surat Kartu Kepulangan"
           >
-            <option v-for="p in periods" :key="p.id" :value="p.id">
-              {{ p.name }}
-            </option>
-          </select>
+            <Icon icon="solar:gallery-edit-bold-duotone" class="w-5 h-5 text-[#602515]" />
+            <span>Kop Surat</span>
+          </button>
 
           <button
             v-if="capabilities.canManageKesantrian && selectedPeriod"
@@ -683,15 +864,76 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <!-- Filter Periode (Tahun Ajaran, Semester, Jenis Kelamin) -->
+      <div
+        v-if="periods.length > 0"
+        class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-xs flex flex-wrap items-center gap-2.5"
+      >
+        <div class="text-xs font-bold text-slate-500 flex items-center gap-1.5 mr-1">
+          <Icon icon="solar:filter-bold-duotone" class="w-4 h-4 text-[#602515]" />
+          <span>Filter Periode:</span>
+        </div>
+
+        <select
+          v-model="filterPeriodYear"
+          class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+        >
+          <option value="">Semua Tahun Ajaran</option>
+          <option v-for="yr in academicYearOptions" :key="yr" :value="yr">
+            T.A. {{ yr }}
+          </option>
+        </select>
+
+        <select
+          v-model="filterPeriodSemester"
+          class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+        >
+          <option value="">Semua Semester</option>
+          <option value="1">Semester 1 (Ganjil)</option>
+          <option value="2">Semester 2 (Genap)</option>
+        </select>
+
+        <select
+          v-model="filterPeriodGender"
+          class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+        >
+          <option value="">Semua Kategori</option>
+          <option value="all">Putra &amp; Putri</option>
+          <option value="male">Putra</option>
+          <option value="female">Putri</option>
+        </select>
+
+        <select
+          v-model="selectedPeriodId"
+          class="flex-1 min-w-[230px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs sm:text-sm font-bold text-slate-800"
+        >
+          <option v-if="filteredPeriods.length === 0" :value="null">
+            Tidak ada periode sesuai filter
+          </option>
+          <option v-for="p in filteredPeriods" :key="p.id" :value="p.id">
+            {{ p.name }}
+            {{ p.gender === "male" ? "(Putra)" : p.gender === "female" ? "(Putri)" : "(Putra & Putri)" }}
+            {{ p.academicYear ? `• ${p.academicYear}` : "" }}
+            {{ p.semester ? `Sem ${p.semester}` : "" }}
+          </option>
+        </select>
+      </div>
+
       <!-- Empty State -->
       <div
         v-if="!selectedPeriod"
         class="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-300"
       >
         <Icon icon="solar:calendar-add-bold-duotone" class="w-12 h-12 text-slate-400 mx-auto mb-3" />
-        <h3 class="text-base font-bold text-slate-800">Belum Ada Periode Perpulangan</h3>
+        <h3 class="text-base font-bold text-slate-800">
+          {{ periods.length === 0 ? "Belum Ada Periode Kepulangan" : "Tidak Ada Periode yang Cocok dengan Filter" }}
+        </h3>
         <p class="text-sm text-slate-500 mt-1 mb-5">
-          Buat periode perpulangan untuk menerbitkan kartu santri aktif.
+          {{
+            periods.length === 0
+              ? "Buat periode kepulangan untuk menerbitkan kartu santri aktif."
+              : "Ubah filter Tahun Ajaran / Semester / Jenis Kelamin di atas atau buat periode baru."
+          }}
         </p>
         <button
           v-if="capabilities.canManageKesantrian"
@@ -699,7 +941,7 @@ onUnmounted(() => {
           class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#602515] hover:bg-[#7c321f] text-white text-sm font-bold"
         >
           <Icon icon="solar:add-circle-bold" class="w-5 h-5" />
-          Buat Periode Perpulangan
+          Buat Periode Kepulangan
         </button>
       </div>
 
@@ -870,7 +1112,7 @@ onUnmounted(() => {
                     <Icon icon="solar:logout-3-bold-duotone" class="w-5 h-5" />
                   </div>
                   <div>
-                    <div class="font-bold text-sm text-slate-800">Perpulangan</div>
+                    <div class="font-bold text-sm text-slate-800">Kepulangan</div>
                     <div class="text-xs text-slate-500">Santri pulang ke rumah</div>
                   </div>
                 </button>
@@ -989,7 +1231,7 @@ onUnmounted(() => {
                   <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-bold uppercase tracking-wider mb-1.5">
                     <span>{{ lastScanResult.color === "green" ? "Hijau" : "Merah" }}</span>
                     <span>•</span>
-                    <span>{{ lastScanResult.mode === "departure" ? "Perpulangan" : "Kedatangan" }}</span>
+                    <span>{{ lastScanResult.mode === "departure" ? "Kepulangan" : "Kedatangan" }}</span>
                   </div>
                   <h2 class="text-2xl font-extrabold tracking-tight">
                     {{ lastScanResult.title }}
@@ -1232,6 +1474,16 @@ onUnmounted(() => {
               </select>
 
               <select
+                v-model="filterGender"
+                @change="loadCards"
+                class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+              >
+                <option value="">Semua Gender</option>
+                <option value="male">Putra</option>
+                <option value="female">Putri</option>
+              </select>
+
+              <select
                 v-model="filterFinanceStatus"
                 @change="loadCards"
                 class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700"
@@ -1366,6 +1618,12 @@ onUnmounted(() => {
                 <option v-for="rm in roomsList" :key="rm.id" :value="rm.id">{{ rm.name }}</option>
               </select>
 
+              <select v-model="filterGender" @change="loadCards" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700">
+                <option value="">Semua Gender</option>
+                <option value="male">Putra</option>
+                <option value="female">Putri</option>
+              </select>
+
               <select v-model="filterFinanceStatus" @change="loadCards" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700">
                 <option value="">Semua Status</option>
                 <option value="green">Hijau</option>
@@ -1409,7 +1667,7 @@ onUnmounted(() => {
                     <th class="px-4 py-3">Santri</th>
                     <th class="px-4 py-3">Kelas &amp; Kamar</th>
                     <th class="px-4 py-3">Status</th>
-                    <th class="px-4 py-3">Perpulangan</th>
+                    <th class="px-4 py-3">Kepulangan</th>
                     <th class="px-4 py-3">Kedatangan</th>
                     <th v-if="capabilities.canManageKesantrian" class="px-4 py-3 text-right">Aksi</th>
                   </tr>
@@ -1579,7 +1837,7 @@ onUnmounted(() => {
     >
       <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 border border-slate-200">
         <div class="flex items-center justify-between">
-          <h3 class="text-base font-bold text-slate-800">Buat Periode Perpulangan</h3>
+          <h3 class="text-base font-bold text-slate-800">Buat Periode Kepulangan</h3>
           <button @click="showPeriodModal = false" class="text-slate-400 hover:text-slate-600">
             <Icon icon="solar:close-circle-bold" class="w-6 h-6" />
           </button>
@@ -1591,9 +1849,45 @@ onUnmounted(() => {
             <input
               v-model="periodForm.name"
               type="text"
-              placeholder="Contoh: Perpulangan Libur Semester Ganjil 2026/2027"
+              placeholder="Contoh: Kepulangan Libur Semester Ganjil 2026/2027"
               class="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-800"
             />
+          </div>
+
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Tahun Ajaran</label>
+              <select
+                v-model="periodForm.academicYear"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+              >
+                <option value="">Semua Tahun</option>
+                <option v-for="yr in academicYearOptions" :key="yr" :value="yr">
+                  {{ yr }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Semester</label>
+              <select
+                v-model.number="periodForm.semester"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+              >
+                <option :value="1">Semester 1</option>
+                <option :value="2">Semester 2</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Jenis Kelamin</label>
+              <select
+                v-model="periodForm.gender"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+              >
+                <option value="all">Putra &amp; Putri</option>
+                <option value="male">Putra</option>
+                <option value="female">Putri</option>
+              </select>
+            </div>
           </div>
 
           <div class="grid grid-cols-2 gap-3">
@@ -1645,7 +1939,7 @@ onUnmounted(() => {
           </div>
 
           <p class="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
-            Kartu perpulangan otomatis diterbitkan untuk seluruh santri aktif dengan status awal <strong>Hijau</strong>.
+            Kartu kepulangan otomatis diterbitkan untuk santri aktif sesuai kategori di atas dengan status awal <strong>Hijau</strong>.
           </p>
         </div>
 
@@ -1740,5 +2034,114 @@ onUnmounted(() => {
       :selected-card-ids="selectedCardIds"
       @close="showPrintModal = false"
     />
+
+    <!-- MODAL: PENGATURAN KOP SURAT KARTU KEPULANGAN -->
+    <div
+      v-if="showKopModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+    >
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 border border-slate-200">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-bold text-slate-800">Pengaturan Kop Surat Kartu Kepulangan</h3>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Unggah gambar kop baru atau gunakan kop surat yang sudah ada di sistem.
+            </p>
+          </div>
+          <button @click="showKopModal = false" class="text-slate-400 hover:text-slate-600">
+            <Icon icon="solar:close-circle-bold" class="w-6 h-6" />
+          </button>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div class="text-xs font-bold text-slate-600 flex items-center justify-between">
+            <span>Pratinjau Kop Surat Aktif</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#602515]/10 text-[#602515]">
+              {{
+                kopSettings.source === "kepulangan"
+                  ? "Kop Khusus Kepulangan"
+                  : kopSettings.source === "kesantrian"
+                    ? "Kop Kesantrian"
+                    : kopSettings.source === "academic"
+                      ? "Kop Lembaga"
+                      : "Kop Teks Standar"
+              }}
+            </span>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-lg p-3 text-center min-h-[76px] flex items-center justify-center">
+            <img
+              v-if="kopSettings.activeLogo"
+              :src="resolveKopUrl(kopSettings.activeLogo)"
+              alt="Pratinjau Kop Surat"
+              class="w-full h-auto block mx-auto"
+            />
+            <span v-else class="text-xs text-slate-400">
+              Belum ada gambar kop. Kartu akan menggunakan kop teks &amp; logo lembaga.
+            </span>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1.5">
+              1. Upload Gambar Kop Surat Baru (PNG / JPG, maks. 5MB)
+            </label>
+            <label
+              class="flex items-center justify-center gap-2 w-full px-4 py-3 rounded-xl border-2 border-dashed border-[#602515]/40 bg-[#602515]/5 hover:bg-[#602515]/10 text-[#602515] text-xs font-bold cursor-pointer transition"
+            >
+              <Icon :icon="kopUploading ? 'svg-spinners:ring-resize' : 'solar:upload-bold-duotone'" class="w-5 h-5" />
+              <span>{{ kopUploading ? "Mengunggah..." : "Pilih & Upload Gambar Kop Surat" }}</span>
+              <input
+                type="file"
+                accept="image/*"
+                class="hidden"
+                :disabled="kopUploading"
+                @change="handleKopUpload"
+              />
+            </label>
+          </div>
+
+          <div>
+            <div class="text-xs font-bold text-slate-600 mb-1.5">
+              2. Atau Pakai Kop Surat yang Sudah Ada
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-if="kopSettings.kesantrianLogo"
+                @click="applyKopPath(kopSettings.kesantrianLogo, 'Kop Kesantrian')"
+                :disabled="kopUploading"
+                class="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+              >
+                Pakai Kop Kesantrian
+              </button>
+              <button
+                v-if="kopSettings.academicLogo"
+                @click="applyKopPath(kopSettings.academicLogo, 'Kop Lembaga')"
+                :disabled="kopUploading"
+                class="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+              >
+                Pakai Kop Lembaga
+              </button>
+              <button
+                @click="applyKopPath('', 'pengaturan kop otomatis (bawaan)')"
+                :disabled="kopUploading"
+                class="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+              >
+                Reset ke Bawaan Sistem
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-2">
+          <button
+            @click="showKopModal = false"
+            class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+          >
+            Tutup
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>

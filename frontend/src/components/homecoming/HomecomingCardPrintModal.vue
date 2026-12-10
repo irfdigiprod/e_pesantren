@@ -29,23 +29,30 @@ const printPayload = ref({
 
 const qrMap = ref({});
 
-const letterheadUrl = computed(() => {
-  const inst = printPayload.value.institution || {};
-  const raw = inst.letterhead_kesantrian || inst.letterhead_image || "";
+function resolveMediaUrl(raw) {
   if (!raw) return "";
   if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("data:")) {
     return raw;
   }
-  return `${BASE_URL}${raw.startsWith("/") ? "" : "/"}${raw}`;
+  const origin = BASE_URL || window.location.origin;
+  if (raw.startsWith("/api/")) return `${origin}${raw}`;
+  if (raw.startsWith("/uploads/")) return `${origin}/api${raw}`;
+  if (raw.startsWith("uploads/")) return `${origin}/api/${raw}`;
+  return `${origin}/api/uploads/${raw.replace(/^\/+/, "")}`;
+}
+
+const letterheadUrl = computed(() => {
+  const inst = printPayload.value.institution || {};
+  const raw =
+    inst.letterhead_kepulangan ||
+    inst.letterhead_kesantrian ||
+    inst.letterhead_image ||
+    "";
+  return resolveMediaUrl(raw);
 });
 
 const logoUrl = computed(() => {
-  const raw = printPayload.value.institution?.institution_logo || "";
-  if (!raw) return "";
-  if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("data:")) {
-    return raw;
-  }
-  return `${BASE_URL}${raw.startsWith("/") ? "" : "/"}${raw}`;
+  return resolveMediaUrl(printPayload.value.institution?.institution_logo || "");
 });
 
 const cardPages = computed(() => {
@@ -151,7 +158,7 @@ function buildSingleCardHtml(card) {
       </div>
       <div class="card-banner">
         <div>
-          <div class="banner-title">KARTU PERPULANGAN &amp; KEDATANGAN SANTRI</div>
+          <div class="banner-title">KARTU KEPULANGAN &amp; KEDATANGAN SANTRI</div>
           <div class="banner-sub">${escapeHtml(period.name || "")}</div>
         </div>
         <div class="card-no">${escapeHtml(card.cardNumber)}</div>
@@ -180,11 +187,6 @@ function buildSingleCardHtml(card) {
               <td class="sep">:</td>
               <td class="val">${escapeHtml(roomText)}</td>
             </tr>
-            <tr>
-              <td class="lbl">Wali Santri</td>
-              <td class="sep">:</td>
-              <td class="val">${escapeHtml(parentName)}${card.parentPhone ? ` (${escapeHtml(card.parentPhone)})` : ""}</td>
-            </tr>
           </table>
 
           <div class="schedule-box">
@@ -201,8 +203,9 @@ function buildSingleCardHtml(card) {
           <div class="guide-box">
             <strong>Petunjuk:</strong>
             <ol>
-              <li>Tunjukkan kartu ini kepada petugas Kesantrian saat pulang dan saat kembali ke pondok.</li>
+              <li>Tunjukkan dan Scan kartu ini kepada petugas saat pulang dan saat kembali ke pondok.</li>
               <li>Simpan kartu ini dengan baik dan wajib dibawa saat kembali ke pondok.</li>
+              <li>Jika kartu hilang, maka dikenakan denda Rp. 25.000,-</li>
             </ol>
           </div>
         </div>
@@ -211,16 +214,6 @@ function buildSingleCardHtml(card) {
           <div class="qr-frame">
             <img src="${qrSrc}" class="qr-img" alt="QR ${escapeHtml(card.cardToken)}" />
             <div class="qr-code-text">${escapeHtml(card.cardToken)}</div>
-          </div>
-          <div class="sign-boxes">
-            <div class="sign-box">
-              <div class="sign-title">Paraf Pulang</div>
-              <div class="sign-space"></div>
-            </div>
-            <div class="sign-box">
-              <div class="sign-title">Paraf Kembali</div>
-              <div class="sign-space"></div>
-            </div>
           </div>
         </div>
       </div>
@@ -254,7 +247,7 @@ function handlePrint() {
   <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <title>Kartu Perpulangan — ${escapeHtml(printPayload.value.period?.name || "")}</title>
+    <title>Kartu Kepulangan — ${escapeHtml(printPayload.value.period?.name || "")}</title>
     <style>
       @page {
         size: A4 portrait;
@@ -326,9 +319,10 @@ function handlePrint() {
         text-align: center;
       }
       .kop-img {
-        max-height: 20mm;
-        max-width: 100%;
-        object-fit: contain;
+        width: 100%;
+        height: auto;
+        display: block;
+        margin: 0 auto;
       }
       .kop-text {
         display: flex;
@@ -552,7 +546,7 @@ function handlePrint() {
         <div>
           <h3 class="text-base font-bold text-slate-800 flex items-center gap-2">
             <Icon icon="solar:printer-minimalistic-bold-duotone" class="w-5 h-5 text-[#602515]" />
-            Cetak Kartu Perpulangan
+            Cetak Kartu Kepulangan
           </h3>
           <p class="text-xs text-slate-500 mt-0.5">
             Format setengah A4 (2 kartu per lembar A4) siap cetak dan potong.
@@ -671,7 +665,7 @@ function handlePrint() {
                     v-if="letterheadUrl"
                     :src="letterheadUrl"
                     alt="Kop Surat"
-                    class="max-h-14 mx-auto object-contain"
+                    class="w-full h-auto block mx-auto"
                   />
                   <div
                     v-else
@@ -703,7 +697,7 @@ function handlePrint() {
                 >
                   <div>
                     <div class="text-xs font-extrabold tracking-wide">
-                      KARTU PERPULANGAN &amp; KEDATANGAN SANTRI
+                      KARTU KEPULANGAN &amp; KEDATANGAN SANTRI
                     </div>
                     <div class="text-[11px] text-white/80">
                       {{ printPayload.period?.name }}
@@ -734,10 +728,6 @@ function handlePrint() {
                       <span class="col-span-2">
                         : {{ card.roomName || "-" }}{{ card.roomBuilding ? ` (${card.roomBuilding})` : "" }}
                       </span>
-                      <span class="text-slate-500 font-medium">Wali Santri</span>
-                      <span class="col-span-2">
-                        : {{ card.fatherName || card.motherName || "-" }}
-                      </span>
                     </div>
 
                     <div
@@ -762,7 +752,12 @@ function handlePrint() {
                     <div
                       class="bg-stone-50 border border-stone-200 rounded p-2 text-[10px] text-slate-600 leading-relaxed"
                     >
-                      <strong>Petunjuk:</strong> Tunjukkan kartu ini kepada petugas Kesantrian saat pulang dan saat kembali ke pondok. Simpan kartu ini dengan baik dan wajib dibawa kembali.
+                      <strong>Petunjuk:</strong>
+                      <ol class="list-decimal pl-4 mt-0.5 space-y-0.5">
+                        <li>Tunjukkan dan Scan kartu ini kepada petugas saat pulang dan saat kembali ke pondok.</li>
+                        <li>Simpan kartu ini dengan baik dan wajib dibawa saat kembali ke pondok.</li>
+                        <li>Jika kartu hilang, maka dikenakan denda Rp. 25.000,-</li>
+                      </ol>
                     </div>
                   </div>
 
