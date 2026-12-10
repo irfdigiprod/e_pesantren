@@ -9,6 +9,7 @@ import {
   parents,
   students,
   settings,
+  academicPeriods,
   userPermissions,
   homecomingPeriods,
   homecomingCards,
@@ -66,8 +67,11 @@ async function grantPermission(userId: number, routePath: string, isAllowed: boo
 export async function seedHomecomingLocal() {
   // Safety guard: only run on local isolated test DB
   const dbUrl = process.env.DATABASE_URL || "";
-  if (!dbUrl.includes("pesantren_perpulangan_lokal")) {
-    throw new Error("Refusing to seed: DATABASE_URL is not pesantren_perpulangan_lokal");
+  if (
+    !dbUrl.includes("pesantren_kepulangan_lokal") &&
+    !dbUrl.includes("pesantren_perpulangan_lokal")
+  ) {
+    throw new Error("Refusing to seed: DATABASE_URL is not an isolated local test DB");
   }
 
   const passwordHash = await bcrypt.hash(TEST_PASS, 10);
@@ -95,6 +99,15 @@ export async function seedHomecomingLocal() {
   // Keuangan -> ONLY /apps/homecoming/finance (cannot scan departure/arrival gate)
   await grantPermission(keuanganUser.id, "/apps/homecoming", false);
   await grantPermission(keuanganUser.id, "/apps/homecoming/finance", true);
+
+  // 2b. Seed active academic period (2026/2027 Semester 1)
+  const existingAp = await db.select().from(academicPeriods);
+  if (existingAp.length === 0) {
+    await db.insert(academicPeriods).values([
+      { academicYear: "2026/2027", semester: 1, status: "active" },
+      { academicYear: "2025/2026", semester: 2, status: "archived" },
+    ]);
+  }
 
   // 3. Synthetic Classes & Rooms
   let existingClasses = await db.select().from(classes);
@@ -163,8 +176,11 @@ export async function seedHomecomingLocal() {
     const [pIns] = await db
       .insert(homecomingPeriods)
       .values({
-        name: "Perpulangan Libur Semester Ganjil 2026/2027",
-        description: "Periode perpulangan santri libur akhir semester ganjil.",
+        name: "Kepulangan Libur Semester Ganjil 2026/2027",
+        description: "Periode kepulangan santri libur akhir semester ganjil.",
+        gender: "all",
+        academicYear: "2026/2027",
+        semester: 1,
         departureDate: today,
         departureTime: "08:00",
         returnDeadlineDate: returnDay,

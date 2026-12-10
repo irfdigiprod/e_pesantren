@@ -218,6 +218,13 @@
       "when": 1796660000000,
       "tag": "0030_add_structural_role_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "5",
+      "when": 1796870000000,
+      "tag": "0031_add_homecoming_period_filters",
+      "breakpoints": true
     }
   ]
 }

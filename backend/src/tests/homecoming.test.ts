@@ -244,6 +244,52 @@ describe("Homecoming QR Module (Perpulangan & Kedatangan)", () => {
     expect(logsRes.success).toBe(true);
     expect(logsRes.data.length).toBeGreaterThanOrEqual(6);
 
+    // Filter summary by gender (Putra vs Putri)
+    const maleCardsRes = await (
+      await req(`/periods/${testPeriodId}/cards?gender=male`, adminToken)
+    ).json();
+    expect(maleCardsRes.summary.total).toBe(5);
+    const femaleCardsRes = await (
+      await req(`/periods/${testPeriodId}/cards?gender=female`, adminToken)
+    ).json();
+    expect(femaleCardsRes.summary.total).toBe(3);
+
+    // Kop surat settings (save & read)
+    const putKop = await req(`/kop-settings`, kesantrianToken, {
+      method: "PUT",
+      body: JSON.stringify({ logoUrl: "/api/uploads/image/kop-test.png" }),
+    });
+    expect(putKop.status).toBe(200);
+    const getKop = await (await req(`/kop-settings`, kesantrianToken)).json();
+    expect(getKop.data.kepulanganLogo).toBe("/api/uploads/image/kop-test.png");
+    expect(getKop.data.source).toBe("kepulangan");
+    // Reset kop surat
+    await req(`/kop-settings`, kesantrianToken, {
+      method: "PUT",
+      body: JSON.stringify({ logoUrl: "" }),
+    });
+
+    // Period creation with gender=female + academicYear=2026/2027 + semester=1
+    const femalePeriodRes = await (
+      await req(`/periods`, kesantrianToken, {
+        method: "POST",
+        body: JSON.stringify({
+          name: "Kepulangan Khusus Putri",
+          gender: "female",
+          academicYear: "2026/2027",
+          semester: 1,
+          departureDate: "2026-12-12",
+          returnDeadlineDate: "2026-12-20",
+        }),
+      })
+    ).json();
+    expect(femalePeriodRes.data.generatedCards).toBe(3);
+    expect(femalePeriodRes.data.gender).toBe("female");
+    expect(femalePeriodRes.data.academicYear).toBe("2026/2027");
+    await req(`/periods/${femalePeriodRes.data.id}`, kesantrianToken, {
+      method: "DELETE",
+    });
+
     // Clean up temporary test period so local preview only shows the clean seeded period
     const delRes = await req(`/periods/${testPeriodId}`, kesantrianToken, {
       method: "DELETE",

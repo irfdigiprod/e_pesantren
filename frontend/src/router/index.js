@@ -427,6 +427,18 @@ const router = createRouter({
           meta: { title: "Izin Pulang" },
         },
         {
+          path: "homecoming",
+          name: "MobileHomecoming",
+          component: () => import("@/views/apps/Homecoming.vue"),
+          meta: { title: "Kepulangan & Kedatangan", defaultTab: "scan" },
+        },
+        {
+          path: "homecoming-finance",
+          name: "MobileHomecomingFinance",
+          component: () => import("@/views/apps/Homecoming.vue"),
+          meta: { title: "Keuangan Kepulangan", defaultTab: "finance" },
+        },
+        {
           path: "tahfidz-mading",
           name: "MobileTahfidzMading",
           component: () => import("@/views/apps/tahfidz/MadingHalaqah.vue"),
@@ -537,13 +549,13 @@ const router = createRouter({
           path: "apps/homecoming",
           name: "Homecoming",
           component: () => import("@/views/apps/Homecoming.vue"),
-          meta: { title: "Perpulangan & Kedatangan Santri", defaultTab: "scan" },
+          meta: { title: "Kepulangan & Kedatangan Santri", defaultTab: "scan" },
         },
         {
           path: "apps/homecoming/finance",
           name: "HomecomingFinance",
           component: () => import("@/views/apps/Homecoming.vue"),
-          meta: { title: "Keuangan Perpulangan Santri", defaultTab: "finance" },
+          meta: { title: "Keuangan Kepulangan Santri", defaultTab: "finance" },
         },
         {
           path: "apps/students/:id",
