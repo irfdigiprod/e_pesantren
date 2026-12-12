@@ -520,6 +520,45 @@ async function submitCreatePeriod() {
   }
 }
 
+const deletingPeriod = ref(false);
+const showDeletePeriodModal = ref(false);
+
+function openDeletePeriodModal() {
+  if (!selectedPeriod.value || deletingPeriod.value) return;
+  showDeletePeriodModal.value = true;
+}
+
+async function confirmDeletePeriod() {
+  if (!selectedPeriod.value || deletingPeriod.value) return;
+  const target = selectedPeriod.value;
+
+  deletingPeriod.value = true;
+  try {
+    const res = await homecomingApi.deletePeriod(target.id);
+    if (res.success) {
+      showDeletePeriodModal.value = false;
+      await loadPeriods(false);
+      if (selectedPeriodId.value) {
+        await Promise.all([loadCards(), loadLogs()]);
+      } else {
+        cards.value = [];
+        logs.value = [];
+      }
+      Swal.fire({
+        icon: "success",
+        title: "Periode Dihapus",
+        text: res.message || "Periode berhasil dihapus.",
+        timer: 2000,
+        showConfirmButton: false,
+      });
+    }
+  } catch (err) {
+    Swal.fire("Gagal", err.message || "Gagal menghapus periode.", "error");
+  } finally {
+    deletingPeriod.value = false;
+  }
+}
+
 async function handleSyncStudents() {
   if (!selectedPeriodId.value) return;
   try {
@@ -935,6 +974,20 @@ onUnmounted(() => {
             {{ p.semester ? `Sem ${p.semester}` : "" }}
           </option>
         </select>
+
+        <button
+          v-if="capabilities.canManageKesantrian && selectedPeriod"
+          @click="openDeletePeriodModal"
+          :disabled="deletingPeriod"
+          title="Hapus Periode Terpilih"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition disabled:opacity-50"
+        >
+          <Icon
+            :icon="deletingPeriod ? 'svg-spinners:ring-resize' : 'solar:trash-bin-trash-bold'"
+            class="w-4 h-4"
+          />
+          <span class="hidden sm:inline">Hapus Periode</span>
+        </button>
       </div>
 
       <!-- Empty State -->
@@ -1847,6 +1900,110 @@ onUnmounted(() => {
         </div>
       </template>
     </template>
+
+    <!-- MODAL: KONFIRMASI HAPUS PERIODE -->
+    <div
+      v-if="showDeletePeriodModal && selectedPeriod"
+      @click="!deletingPeriod && (showDeletePeriodModal = false)"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4"
+    >
+      <div
+        @click.stop
+        class="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
+      >
+        <!-- Top Header -->
+        <div class="relative px-6 pt-6 pb-4 bg-gradient-to-b from-rose-50/90 to-white border-b border-slate-100">
+          <button
+            v-if="!deletingPeriod"
+            @click="showDeletePeriodModal = false"
+            class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 transition"
+            title="Tutup"
+          >
+            <Icon icon="solar:close-circle-bold" class="w-6 h-6" />
+          </button>
+
+          <div class="flex items-center gap-3.5">
+            <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 ring-4 ring-rose-50">
+              <Icon icon="solar:trash-bin-trash-bold-duotone" class="w-6 h-6" />
+            </div>
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900 tracking-tight">
+                Hapus Periode Kepulangan?
+              </h3>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Pastikan periode yang dipilih sudah benar sebelum dilanjutkan.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Body -->
+        <div class="px-6 py-5 space-y-4">
+          <!-- Period Summary Card -->
+          <div class="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-2.5">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Periode yang akan dihapus
+            </div>
+            <div class="text-sm font-extrabold text-slate-900 leading-snug">
+              {{ selectedPeriod.name }}
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white border border-slate-200 text-slate-700">
+                <Icon icon="solar:users-group-rounded-bold-duotone" class="w-3.5 h-3.5 text-[#602515]" />
+                {{
+                  selectedPeriod.gender === "male"
+                    ? "Putra"
+                    : selectedPeriod.gender === "female"
+                    ? "Putri"
+                    : "Putra & Putri"
+                }}
+              </span>
+              <span
+                v-if="selectedPeriod.academicYear"
+                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white border border-slate-200 text-slate-600"
+              >
+                {{ selectedPeriod.academicYear }}
+                {{ selectedPeriod.semester ? `• Sem ${selectedPeriod.semester}` : "" }}
+              </span>
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 border border-rose-200/80 text-rose-700">
+                <Icon icon="solar:card-2-bold-duotone" class="w-3.5 h-3.5" />
+                {{ cards.length }} Kartu Santri
+              </span>
+            </div>
+          </div>
+
+          <!-- Warning Box -->
+          <div class="flex items-start gap-2.5 rounded-xl bg-rose-50/70 border border-rose-200/80 p-3 text-xs text-rose-700 leading-relaxed">
+            <Icon icon="solar:danger-triangle-bold-duotone" class="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+            <span>
+              Seluruh data kartu QR, status keuangan periode ini, dan riwayat pemindaian di dalamnya akan <b>dihapus permanen</b> dan tidak dapat dikembalikan.
+            </span>
+          </div>
+        </div>
+
+        <!-- Footer Actions -->
+        <div class="px-6 py-4 bg-slate-50/80 border-t border-slate-100 flex items-center justify-end gap-2.5">
+          <button
+            @click="showDeletePeriodModal = false"
+            :disabled="deletingPeriod"
+            class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 transition disabled:opacity-50"
+          >
+            Batal
+          </button>
+          <button
+            @click="confirmDeletePeriod"
+            :disabled="deletingPeriod"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm shadow-rose-600/20 transition disabled:opacity-60"
+          >
+            <Icon
+              :icon="deletingPeriod ? 'svg-spinners:ring-resize' : 'solar:trash-bin-trash-bold'"
+              class="w-4 h-4"
+            />
+            {{ deletingPeriod ? "Menghapus..." : "Ya, Hapus Periode" }}
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- MODAL: PERIODE BARU -->
     <div
