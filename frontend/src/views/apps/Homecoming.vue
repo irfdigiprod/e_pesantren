@@ -791,6 +791,14 @@ function openInScanner(card) {
   });
 }
 
+function openMonitorDisplay() {
+  const params = new URLSearchParams();
+  if (selectedPeriodId.value) params.set("periodId", String(selectedPeriodId.value));
+  params.set("mode", scanMode.value || "departure");
+  if (filterGender.value) params.set("gender", filterGender.value);
+  window.open(`/apps/homecoming/monitor?${params.toString()}`, "_blank");
+}
+
 onMounted(() => {
   init();
 });
@@ -834,6 +842,16 @@ onUnmounted(() => {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <button
+            v-if="capabilities.canManageKesantrian"
+            @click="openMonitorDisplay"
+            class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 shadow-xs"
+            title="Buka Layar Monitoring untuk Extend Screen / TV"
+          >
+            <Icon icon="solar:monitor-bold-duotone" class="w-5 h-5 text-[#602515]" />
+            <span>Layar Monitor</span>
+          </button>
+
           <button
             v-if="capabilities.canManageKesantrian"
             @click="openKopModal"

@@ -243,6 +243,11 @@ const groupedMenuItems = [
         route: "/mobile-dashboard/homecoming",
       },
       {
+        label: "Layar Monitor",
+        icon: "solar:monitor-line-duotone",
+        route: "/apps/homecoming/monitor",
+      },
+      {
         label: "Keuangan Kepulangan",
         icon: "solar:wallet-money-line-duotone",
         route: "/mobile-dashboard/homecoming-finance",
