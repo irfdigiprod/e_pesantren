@@ -113,8 +113,8 @@ export async function seedHomecomingLocal() {
   let existingClasses = await db.select().from(classes);
   if (existingClasses.length === 0) {
     await db.insert(classes).values([
-      { name: "X-A Putra", grade: 10, academicYear: "2026/2027" },
-      { name: "XI-A Putri", grade: 11, academicYear: "2026/2027" },
+      { name: "X-A Putra (MA)", grade: 10, academicYear: "2026/2027" },
+      { name: "IX-A Putri (MTs)", grade: 9, academicYear: "2026/2027" },
     ]);
     existingClasses = await db.select().from(classes);
   }

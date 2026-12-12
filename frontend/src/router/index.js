@@ -44,6 +44,12 @@ const router = createRouter({
       name: "Register",
       component: Register,
     },
+    {
+      path: "/apps/homecoming/monitor",
+      name: "HomecomingMonitor",
+      component: () => import("@/views/apps/HomecomingMonitor.vue"),
+      meta: { requiresAuth: true, title: "Layar Monitoring Kepulangan" },
+    },
 
     //
     // ======================
@@ -1028,6 +1034,7 @@ router.beforeEach(async (to, from, next) => {
       "/mobile-dashboard/student-leaves": "/apps/students/leaves",
       "/mobile-dashboard/homecoming": "/apps/homecoming",
       "/mobile-dashboard/homecoming-finance": "/apps/homecoming/finance",
+      "/apps/homecoming/monitor": "/apps/homecoming",
       "/mobile-dashboard/students/alumni": "/apps/students/alumni",
       "/mobile-dashboard/students/mutasi": "/apps/students/mutasi",
       "/mobile-dashboard/attendance-recap": "/apps/attendance-recap",

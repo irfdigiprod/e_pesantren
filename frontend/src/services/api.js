@@ -2721,4 +2721,16 @@ export const homecomingApi = {
       body: { logoUrl },
     });
   },
+
+  async getMonitorData(periodId, params = {}) {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== "" && v !== null && v !== undefined)
+    );
+    const query = new URLSearchParams(cleanParams).toString();
+    return request(
+      query
+        ? `/api/homecoming/periods/${periodId}/monitor?${query}`
+        : `/api/homecoming/periods/${periodId}/monitor`
+    );
+  },
 };

@@ -290,6 +290,17 @@ describe("Homecoming QR Module (Perpulangan & Kedatangan)", () => {
       method: "DELETE",
     });
 
+    // Monitor endpoint: summary, MA vs MTs percentages, recentScans
+    const monitorRes = await (
+      await req(`/periods/${testPeriodId}/monitor?mode=departure`, kesantrianToken)
+    ).json();
+    expect(monitorRes.success).toBe(true);
+    expect(monitorRes.data.summary.total).toBeGreaterThanOrEqual(8);
+    expect(monitorRes.data.levels.MA.total).toBe(5);
+    expect(monitorRes.data.levels.MTs.total).toBe(3);
+    expect(monitorRes.data.levels.MA.scannedPct + monitorRes.data.levels.MA.notScannedPct).toBe(100);
+    expect(monitorRes.data.recentScans.length).toBeGreaterThanOrEqual(1);
+
     // Clean up temporary test period so local preview only shows the clean seeded period
     const delRes = await req(`/periods/${testPeriodId}`, kesantrianToken, {
       method: "DELETE",

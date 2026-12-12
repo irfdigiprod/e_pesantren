@@ -97,6 +97,7 @@ const submenuByMain = {
           { label: "Absensi Santri", route: "/apps/attendance" },
           { label: "Izin Pulang", route: "/apps/students/leaves" },
           { label: "Kepulangan", route: "/apps/homecoming" },
+          { label: "Layar Monitor", route: "/apps/homecoming/monitor" },
           { label: "Keuangan Kepulangan", route: "/apps/homecoming/finance" },
           { label: "Kamar", route: "/apps/rooms" },
         ],

@@ -18,6 +18,7 @@ import {
 } from "../db/schema";
 import { authMiddleware } from "../middleware/auth";
 import { checkUserRoutePermission } from "../utils/effective-permissions";
+import { broadcastToAll } from "../websocket";
 import type { JWTPayload } from "../utils/jwt";
 
 const homecomingRoute = new Hono();
@@ -797,6 +798,11 @@ homecomingRoute.patch("/cards/:cardId/finance-status", async (c) => {
     });
   });
 
+  broadcastToAll({
+    type: "homecoming_finance_updated",
+    data: { periodId: existing.periodId, cardId: existing.id, financeStatus },
+  });
+
   const [updated] = await db
     .select()
     .from(homecomingCards)
@@ -940,6 +946,11 @@ homecomingRoute.post("/periods/:id/finance-status/bulk", async (c) => {
     if (t.nisSantri) matchedNis.add(t.nisSantri);
   }
   const notFoundNis = nisList.filter((n) => !matchedNis.has(n));
+
+  broadcastToAll({
+    type: "homecoming_finance_updated",
+    data: { periodId, updatedCount: targetCards.length, financeStatus },
+  });
 
   return c.json({
     success: true,
@@ -1365,26 +1376,35 @@ homecomingRoute.post("/scan/:code/process", async (c) => {
     };
   });
 
+  const responsePayload = {
+    ...outcome,
+    cardId: found.card.id,
+    cardNumber: found.card.cardNumber,
+    cardToken: found.card.cardToken,
+    periodId: found.card.periodId,
+    periodName: found.period.name,
+    scannedAt: new Date().toISOString(),
+    student: {
+      id: found.card.studentId,
+      fullName: found.studentName,
+      nis: found.nis,
+      nisSantri: found.nisSantri,
+      gender: found.gender,
+      photo: found.photo,
+      className: found.className,
+      roomName: found.roomName,
+      roomBuilding: found.roomBuilding,
+    },
+  };
+
+  broadcastToAll({
+    type: "homecoming_scan",
+    data: responsePayload,
+  });
+
   return c.json({
     success: true,
-    data: {
-      ...outcome,
-      cardId: found.card.id,
-      cardNumber: found.card.cardNumber,
-      cardToken: found.card.cardToken,
-      periodName: found.period.name,
-      student: {
-        id: found.card.studentId,
-        fullName: found.studentName,
-        nis: found.nis,
-        nisSantri: found.nisSantri,
-        gender: found.gender,
-        photo: found.photo,
-        className: found.className,
-        roomName: found.roomName,
-        roomBuilding: found.roomBuilding,
-      },
-    },
+    data: responsePayload,
   });
 });
 
@@ -1508,6 +1528,249 @@ homecomingRoute.put("/kop-settings", async (c) => {
     message: value
       ? "Kop surat kartu kepulangan berhasil disimpan"
       : "Kop surat kartu dikembalikan ke pengaturan kop yang sudah ada",
+  });
+});
+
+// ==================== MONITOR DISPLAY (EXTEND SCREEN) ====================
+
+function classifyEducationLevel(
+  className: string | null | undefined,
+  classGrade: number | null | undefined,
+): "MA" | "MTs" | "OTHER" {
+  const name = String(className || "").trim();
+  if (/mts/i.test(name) || /\b(7|8|9|vii|viii|ix)\b/i.test(name)) {
+    return "MTs";
+  }
+  if (
+    /\bma\b/i.test(name) ||
+    /\b(10|11|12|x|xi|xii)\b/i.test(name) ||
+    /^(x|xi|xii)[-\s]/i.test(name)
+  ) {
+    return "MA";
+  }
+  if (typeof classGrade === "number") {
+    if (classGrade >= 7 && classGrade <= 9) return "MTs";
+    if (classGrade >= 10 && classGrade <= 12) return "MA";
+  }
+  return "OTHER";
+}
+
+homecomingRoute.get("/periods/:id/monitor", async (c) => {
+  const user = c.get("user");
+  const caps = await getCapabilities(user);
+  if (!caps.canManageKesantrian && !caps.canManageFinance) {
+    return forbidden(c);
+  }
+
+  const periodId = Number(c.req.param("id"));
+  if (!Number.isInteger(periodId) || periodId <= 0) {
+    return c.json({ success: false, message: "ID periode tidak valid" }, 400);
+  }
+
+  const mode: "departure" | "arrival" =
+    c.req.query("mode") === "arrival" ? "arrival" : "departure";
+  const gender = (c.req.query("gender") || "").trim();
+
+  const [period] = await db
+    .select()
+    .from(homecomingPeriods)
+    .where(eq(homecomingPeriods.id, periodId));
+  if (!period) {
+    return c.json({ success: false, message: "Periode tidak ditemukan" }, 404);
+  }
+
+  const cardConditions: any[] = [eq(homecomingCards.periodId, periodId)];
+  if (gender === "male" || gender === "female") {
+    cardConditions.push(eq(students.gender, gender));
+  }
+
+  const cardRows = await db
+    .select({
+      id: homecomingCards.id,
+      financeStatus: homecomingCards.financeStatus,
+      departureStatus: homecomingCards.departureStatus,
+      arrivalStatus: homecomingCards.arrivalStatus,
+      lateMinutes: homecomingCards.lateMinutes,
+      className: classes.name,
+      classGrade: classes.grade,
+    })
+    .from(homecomingCards)
+    .innerJoin(students, eq(homecomingCards.studentId, students.id))
+    .leftJoin(classes, eq(students.classId, classes.id))
+    .where(and(...cardConditions));
+
+  const initBucket = () => ({
+    total: 0,
+    scanned: 0,
+    notScanned: 0,
+    scannedPct: 0,
+    notScannedPct: 0,
+    green: 0,
+    red: 0,
+    waitingFinance: 0,
+  });
+
+  const summary = {
+    total: 0,
+    green: 0,
+    red: 0,
+    departed: 0,
+    pendingDeparture: 0,
+    admitted: 0,
+    waitingFinance: 0,
+    pendingArrival: 0,
+    scanned: 0,
+    notScanned: 0,
+    scannedPct: 0,
+    notScannedPct: 0,
+    lateCount: 0,
+  };
+
+  const maStats = initBucket();
+  const mtsStats = initBucket();
+  const otherStats = initBucket();
+
+  for (const row of cardRows) {
+    summary.total += 1;
+    if (row.financeStatus === "green") summary.green += 1;
+    else summary.red += 1;
+    if (row.departureStatus === "departed") summary.departed += 1;
+    else summary.pendingDeparture += 1;
+    if (row.arrivalStatus === "admitted") summary.admitted += 1;
+    else if (row.arrivalStatus === "arrived_waiting_finance") summary.waitingFinance += 1;
+    else summary.pendingArrival += 1;
+    if (row.lateMinutes > 0) summary.lateCount += 1;
+
+    const isScanned =
+      mode === "departure"
+        ? row.departureStatus === "departed"
+        : row.arrivalStatus === "admitted";
+
+    if (isScanned) summary.scanned += 1;
+    else summary.notScanned += 1;
+
+    const lvl = classifyEducationLevel(row.className, row.classGrade);
+    const bucket = lvl === "MA" ? maStats : lvl === "MTs" ? mtsStats : otherStats;
+    bucket.total += 1;
+    if (isScanned) bucket.scanned += 1;
+    else bucket.notScanned += 1;
+    if (row.financeStatus === "green") bucket.green += 1;
+    else bucket.red += 1;
+    if (row.arrivalStatus === "arrived_waiting_finance") bucket.waitingFinance += 1;
+  }
+
+  const finalizePct = (b: ReturnType<typeof initBucket>) => {
+    if (b.total > 0) {
+      b.scannedPct = Math.round((b.scanned / b.total) * 100);
+      b.notScannedPct = 100 - b.scannedPct;
+    }
+    return b;
+  };
+
+  if (summary.total > 0) {
+    summary.scannedPct = Math.round((summary.scanned / summary.total) * 100);
+    summary.notScannedPct = 100 - summary.scannedPct;
+  }
+
+  // Recent scan events for feed (filtered by mode and gender)
+  const scanActions =
+    mode === "departure"
+      ? (["scan_departure_green", "scan_departure_red"] as const)
+      : (["scan_arrival_green", "scan_arrival_red"] as const);
+
+  const logConditions: any[] = [
+    eq(homecomingLogs.periodId, periodId),
+    inArray(homecomingLogs.action, [...scanActions]),
+  ];
+  if (gender === "male" || gender === "female") {
+    logConditions.push(eq(students.gender, gender));
+  }
+
+  const recentLogs = await db
+    .select({
+      id: homecomingLogs.id,
+      action: homecomingLogs.action,
+      color: homecomingLogs.financeStatusSnapshot,
+      createdAt: homecomingLogs.createdAt,
+      cardNumber: homecomingCards.cardNumber,
+      lateMinutes: homecomingCards.lateMinutes,
+      studentId: students.id,
+      studentName: students.fullName,
+      nis: students.nis,
+      nisSantri: students.nisSantri,
+      gender: students.gender,
+      className: classes.name,
+      roomName: rooms.name,
+    })
+    .from(homecomingLogs)
+    .innerJoin(homecomingCards, eq(homecomingLogs.cardId, homecomingCards.id))
+    .innerJoin(students, eq(homecomingLogs.studentId, students.id))
+    .leftJoin(classes, eq(students.classId, classes.id))
+    .leftJoin(rooms, eq(students.roomId, rooms.id))
+    .where(and(...logConditions))
+    .orderBy(desc(homecomingLogs.createdAt), desc(homecomingLogs.id))
+    .limit(10);
+
+  const recentScans = recentLogs.map((l) => {
+    const isGreen = l.color === "green";
+    return {
+      id: l.id,
+      mode,
+      color: l.color,
+      allowed: isGreen,
+      title: isGreen
+        ? mode === "departure"
+          ? "Boleh Pulang"
+          : "Silakan Masuk Asrama"
+        : "Arahkan ke Bagian Keuangan",
+      message: isGreen
+        ? mode === "departure"
+          ? "Status santri aman. Santri dipersilakan pulang."
+          : "Status santri aman. Santri dipersilakan masuk asrama."
+        : "Mohon arahkan santri ke Bagian Keuangan terlebih dahulu.",
+      cardNumber: l.cardNumber,
+      lateMinutes: l.lateMinutes,
+      scannedAt: l.createdAt,
+      student: {
+        id: l.studentId,
+        fullName: l.studentName,
+        nis: l.nis,
+        nisSantri: l.nisSantri,
+        gender: l.gender,
+        className: l.className,
+        roomName: l.roomName,
+      },
+    };
+  });
+
+  const settingRows = await db
+    .select()
+    .from(settings)
+    .where(inArray(settings.key, ["institution_name", "foundation_name", "institution_logo"]));
+  const institution = settingRows.reduce((acc, row) => {
+    acc[row.key] = row.value || "";
+    return acc;
+  }, {} as Record<string, string>);
+
+  return c.json({
+    success: true,
+    data: {
+      period: {
+        ...period,
+        departureDate: formatDateOnly(period.departureDate),
+        returnDeadlineDate: formatDateOnly(period.returnDeadlineDate),
+      },
+      mode,
+      gender: gender || "all",
+      institution,
+      summary,
+      levels: {
+        MA: finalizePct(maStats),
+        MTs: finalizePct(mtsStats),
+        OTHER: finalizePct(otherStats),
+      },
+      recentScans,
+    },
   });
 });
 
