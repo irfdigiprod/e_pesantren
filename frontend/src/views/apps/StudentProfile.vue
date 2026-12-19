@@ -115,7 +115,9 @@
                       !photoUrl &&
                       (student.gender === 'female'
                         ? 'text-pink-600'
-                        : 'text-blue-600')
+                        : student.gender === 'male'
+                          ? 'text-blue-600'
+                          : 'text-slate-400')
                     "
                   >
                     <img
@@ -129,7 +131,9 @@
                       :icon="
                         student.gender === 'female'
                           ? 'solar:women-bold-duotone'
-                          : 'solar:men-bold-duotone'
+                          : student.gender === 'male'
+                            ? 'solar:men-bold-duotone'
+                            : 'solar:user-rounded-bold-duotone'
                       "
                       class="text-6xl"
                     />
@@ -252,11 +256,21 @@
                     :icon="
                       student.gender === 'female'
                         ? 'solar:women-bold'
-                        : 'solar:men-bold'
+                        : student.gender === 'male'
+                          ? 'solar:men-bold'
+                          : 'solar:question-circle-line-duotone'
                     "
-                    class="text-slate-400"
+                    :class="student.gender ? 'text-slate-400' : 'text-amber-500'"
                   />
-                  {{ student.gender === "female" ? "Akhwat" : "Ikhwan" }}
+                  <span :class="{ 'text-amber-600 font-medium': !student.gender }">
+                    {{
+                      student.gender === "female"
+                        ? "Akhwat"
+                        : student.gender === "male"
+                          ? "Ikhwan"
+                          : "Belum diisi"
+                    }}
+                  </span>
                 </div>
               </div>
               <div>
@@ -1554,6 +1568,7 @@
                       type="radio"
                       v-model="editForm.gender"
                       value="male"
+                      required
                       class="text-[#602515] focus:ring-[#602515]"
                     />
                     <span class="text-sm">Ikhwan</span>
@@ -1563,6 +1578,7 @@
                       type="radio"
                       v-model="editForm.gender"
                       value="female"
+                      required
                       class="text-[#602515] focus:ring-[#602515]"
                     />
                     <span class="text-sm">Akhwat</span>
@@ -2433,7 +2449,7 @@ function openEditModal() {
   editForm.fullName = student.value.fullName || "";
   editForm.birthDate = formatDateForInput(student.value.birthDate);
   editForm.birthPlace = student.value.birthPlace || "";
-  editForm.gender = student.value.gender || "male";
+  editForm.gender = student.value.gender || "";
   editForm.phone = student.value.phone || "";
 
   // Parse address fields
@@ -2476,6 +2492,10 @@ async function saveStudent() {
   }
   if (!editForm.fullName?.trim()) {
     editModal.error = "Nama lengkap wajib diisi";
+    return;
+  }
+  if (!editForm.gender) {
+    editModal.error = "Jenis kelamin wajib dipilih";
     return;
   }
 

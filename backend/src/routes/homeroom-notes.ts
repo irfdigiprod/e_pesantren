@@ -5,7 +5,7 @@ import { eq, and, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
 import { authMiddleware } from "../middleware/auth";
-import { getStudentGenderScope, requireStudentGenderAccess } from "../utils/gender-scope";
+import { getStudentGenderScope, requireStudentGenderAccess, studentGenderScopeSql } from "../utils/gender-scope";
 
 const app = new Hono();
 
@@ -25,9 +25,10 @@ app.get("/", async (c) => {
     // Get students in this class
     const user = c.get("user");
     const genderScope = await getStudentGenderScope(user.userId, user.role);
+    const genderScopeCond = studentGenderScopeSql(genderScope);
     const classStudents = await db.query.students.findMany({
-      where: genderScope
-        ? and(eq(students.classId, Number(classId)), eq(students.gender, genderScope))
+      where: genderScopeCond
+        ? and(eq(students.classId, Number(classId)), genderScopeCond)
         : eq(students.classId, Number(classId)),
       columns: {
         id: true,

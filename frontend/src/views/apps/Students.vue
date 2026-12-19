@@ -244,14 +244,33 @@
         <div class="flex items-center gap-1.5">
           <Icon
             :icon="
-              item.gender === 'male' ? 'solar:men-bold' : 'solar:women-bold'
+              item.gender === 'male'
+                ? 'solar:men-bold'
+                : item.gender === 'female'
+                  ? 'solar:women-bold'
+                  : 'solar:question-circle-line-duotone'
             "
-            :class="item.gender === 'male' ? 'text-[#602515]' : 'text-pink-500'"
+            :class="
+              item.gender === 'male'
+                ? 'text-[#602515]'
+                : item.gender === 'female'
+                  ? 'text-pink-500'
+                  : 'text-amber-500'
+            "
             class="text-base"
           />
-          <span class="text-slate-600">{{
-            item.gender === "male" ? "Ikhwan" : "Akhwat"
-          }}</span>
+          <span
+            :class="
+              item.gender ? 'text-slate-600' : 'text-amber-600 font-medium'
+            "
+            >{{
+              item.gender === "male"
+                ? "Ikhwan"
+                : item.gender === "female"
+                  ? "Akhwat"
+                  : "Belum diisi"
+            }}</span
+          >
         </div>
       </template>
 
@@ -327,10 +346,16 @@
                   :icon="
                     item.gender === 'male'
                       ? 'solar:men-bold'
-                      : 'solar:women-bold'
+                      : item.gender === 'female'
+                        ? 'solar:women-bold'
+                        : 'solar:question-circle-line-duotone'
                   "
                   :class="
-                    item.gender === 'male' ? 'text-[#602515]' : 'text-pink-500'
+                    item.gender === 'male'
+                      ? 'text-[#602515]'
+                      : item.gender === 'female'
+                        ? 'text-pink-500'
+                        : 'text-amber-500'
                   "
                   class="text-lg"
                 />
@@ -544,6 +569,7 @@
                         type="radio"
                         v-model="form.gender"
                         value="male"
+                        required
                         class="text-[#602515] focus:ring-[#602515]"
                       />
                       <span class="text-sm">Ikhwan</span>
@@ -553,6 +579,7 @@
                         type="radio"
                         v-model="form.gender"
                         value="female"
+                        required
                         class="text-[#602515] focus:ring-[#602515]"
                       />
                       <span class="text-sm">Akhwat</span>
@@ -645,7 +672,9 @@
                 :icon="
                   view.item.gender === 'male'
                     ? 'solar:user-bold'
-                    : 'solar:user-female-bold'
+                    : view.item.gender === 'female'
+                      ? 'solar:user-female-bold'
+                      : 'solar:user-rounded-line-duotone'
                 "
                 class="text-4xl text-[#602515]"
               />
@@ -695,8 +724,17 @@
               </div>
               <div>
                 <div class="text-xs text-slate-500">Gender</div>
-                <div class="font-medium">
-                  {{ view.item.gender === "male" ? "Ikhwan" : "Akhwat" }}
+                <div
+                  class="font-medium"
+                  :class="{ 'text-amber-600': !view.item.gender }"
+                >
+                  {{
+                    view.item.gender === "male"
+                      ? "Ikhwan"
+                      : view.item.gender === "female"
+                        ? "Akhwat"
+                        : "Belum diisi"
+                  }}
                 </div>
               </div>
             </div>
@@ -1156,6 +1194,10 @@ async function fetchStudents(page = 1) {
 }
 
 async function submitForm() {
+  if (!form.gender) {
+    modal.error = "Jenis kelamin wajib dipilih";
+    return;
+  }
   saving.value = true;
   modal.error = "";
   try {
@@ -1351,7 +1393,7 @@ function openEdit(item) {
     fullNameAr: item.fullNameAr || "",
     birthDate: formattedBirthDate,
     birthPlace: item.birthPlace || "",
-    gender: item.gender || "male",
+    gender: item.gender || "",
     addressRegion,
     phone: item.phone || "",
     status: item.status || "active",

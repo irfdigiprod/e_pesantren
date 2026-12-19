@@ -113,10 +113,18 @@
           :class="
             item.gender === 'male'
               ? 'bg-sky-50 text-sky-700'
-              : 'bg-pink-50 text-pink-700'
+              : item.gender === 'female'
+                ? 'bg-pink-50 text-pink-700'
+                : 'bg-amber-50 text-amber-700'
           "
         >
-          {{ item.gender === "male" ? "Laki-laki" : "Perempuan" }}
+          {{
+            item.gender === "male"
+              ? "Laki-laki"
+              : item.gender === "female"
+                ? "Perempuan"
+                : "Belum diisi"
+          }}
         </span>
       </template>
 

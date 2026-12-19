@@ -28,6 +28,7 @@ import {
   getHalaqahGenderAccess,
   getAllowedStudentIds,
   requireStudentGenderAccess,
+  studentGenderScopeSql,
 } from "../utils/gender-scope";
 import {
   eq,
@@ -351,9 +352,10 @@ app.get("/deposits", async (c) => {
 
     const user = c.get("user");
     const genderScope = await getStudentGenderScope(user.userId, user.role);
-    if (genderScope) {
-      // Guru only sees their own gender, regardless of the requested filter
-      conditions.push(eq(students.gender, genderScope));
+    const genderScopeCond = studentGenderScopeSql(genderScope);
+    if (genderScopeCond) {
+      // Guru only sees their own gender (plus NULL fallback), regardless of the requested filter
+      conditions.push(genderScopeCond);
     } else if (gender) {
       conditions.push(eq(students.gender, gender as "male" | "female"));
     }
@@ -707,9 +709,10 @@ app.get("/exams", async (c) => {
     if (verdict) conditions.push(eq(tahfidzExams.verdict, verdict as any));
     const user = c.get("user");
     const genderScope = await getStudentGenderScope(user.userId, user.role);
-    if (genderScope) {
-      // Guru only sees their own gender, regardless of the requested filter
-      conditions.push(eq(students.gender, genderScope));
+    const genderScopeCond = studentGenderScopeSql(genderScope);
+    if (genderScopeCond) {
+      // Guru only sees their own gender (plus NULL fallback), regardless of the requested filter
+      conditions.push(genderScopeCond);
     } else if (gender) {
       conditions.push(eq(students.gender, gender as any));
     }

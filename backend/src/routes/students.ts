@@ -42,12 +42,52 @@ import {
   studentWarnings,
 } from "../db/schema/rewards-punishments";
 import { teachers } from "../db/schema/teachers";
-import { getStudentGenderScope, requireStudentGenderAccess } from "../utils/gender-scope";
+import {
+  getStudentGenderScope,
+  requireStudentGenderAccess,
+  studentGenderScopeSql,
+} from "../utils/gender-scope";
 
 const studentsRoute = new Hono();
 
 // Apply auth to all routes
 studentsRoute.use("*", authMiddleware);
+
+function normalizeStudentGender(raw: unknown): "male" | "female" | null {
+  if (raw === undefined || raw === null) return null;
+  const normalized = String(raw).trim().toLowerCase();
+  if (!normalized) return null;
+  if (
+    [
+      "male",
+      "m",
+      "l",
+      "lk",
+      "laki-laki",
+      "laki laki",
+      "ikhwan",
+      "putra",
+      "pria",
+    ].includes(normalized)
+  ) {
+    return "male";
+  }
+  if (
+    [
+      "female",
+      "f",
+      "p",
+      "pr",
+      "perempuan",
+      "akhwat",
+      "putri",
+      "wanita",
+    ].includes(normalized)
+  ) {
+    return "female";
+  }
+  return null;
+}
 
 function toDateKey(value: unknown): string | null {
   if (!value) return null;
@@ -119,9 +159,10 @@ studentsRoute.get("/", async (c) => {
     }
     const user = c.get("user");
     const genderScope = await getStudentGenderScope(user.userId, user.role);
-    if (genderScope) {
-      // Guru only sees their own gender, regardless of the requested filter
-      conditions.push(eq(students.gender, genderScope));
+    const genderScopeCondition = studentGenderScopeSql(genderScope);
+    if (genderScopeCondition) {
+      // Guru only sees their own gender (plus NULL fallback), regardless of the requested filter
+      conditions.push(genderScopeCondition);
     } else if (gender) {
       conditions.push(eq(students.gender, gender as "male" | "female"));
     }
@@ -359,17 +400,6 @@ studentsRoute.post(
         "Password Orang Tua": "parentPassword",
       };
 
-      const genderMapping: { [key: string]: string } = {
-        "Laki-laki": "male",
-        Ikhwan: "male",
-        L: "male",
-        Male: "male",
-        Perempuan: "female",
-        Akhwat: "female",
-        P: "female",
-        Female: "female",
-      };
-
       const statusMapping: { [key: string]: string } = {
         Aktif: "active",
         Active: "active",
@@ -443,14 +473,19 @@ studentsRoute.post(
             continue;
           }
 
-          // Convert gender
-          if (studentData.gender) {
-            studentData.gender =
-              genderMapping[studentData.gender] ||
-              studentData.gender.toLowerCase();
-          } else {
-            studentData.gender = "male";
+          // Validate & normalize gender (case-insensitive, trimmed)
+          const normalizedGender = normalizeStudentGender(studentData.gender);
+          if (!normalizedGender) {
+            preview.invalidRows++;
+            preview.errors.push({
+              row: rowNumber,
+              nis: String(studentData.nis),
+              error:
+                "Jenis kelamin wajib diisi dengan nilai valid (Ikhwan/Akhwat/L/P/Laki-laki/Perempuan)",
+            });
+            continue;
           }
+          studentData.gender = normalizedGender;
 
           // Convert status
           if (studentData.status) {
@@ -620,17 +655,6 @@ studentsRoute.post("/import", requirePermission("/apps/students"), async (c) => 
       "Password Orang Tua": "parentPassword",
     };
 
-    const genderMapping: { [key: string]: string } = {
-      "Laki-laki": "male",
-      Ikhwan: "male",
-      L: "male",
-      Male: "male",
-      Perempuan: "female",
-      Akhwat: "female",
-      P: "female",
-      Female: "female",
-    };
-
     const statusMapping: { [key: string]: string } = {
       Aktif: "active",
       Active: "active",
@@ -699,14 +723,19 @@ studentsRoute.post("/import", requirePermission("/apps/students"), async (c) => 
           continue;
         }
 
-        // Convert gender
-        if (studentData.gender) {
-          studentData.gender =
-            genderMapping[studentData.gender] ||
-            studentData.gender.toLowerCase();
-        } else {
-          studentData.gender = "male"; // default
+        // Validate & normalize gender (case-insensitive, trimmed)
+        const normalizedGender = normalizeStudentGender(studentData.gender);
+        if (!normalizedGender) {
+          results.failed++;
+          results.errors.push({
+            row: rowNumber,
+            nis: String(studentData.nis),
+            error:
+              "Jenis kelamin wajib diisi dengan nilai valid (Ikhwan/Akhwat/L/P/Laki-laki/Perempuan)",
+          });
+          continue;
         }
+        studentData.gender = normalizedGender;
 
         // Convert status
         if (studentData.status) {

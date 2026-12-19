@@ -8,7 +8,10 @@ export const createStudentSchema = z.object({
   fullNameAr: z.string().optional(),
   birthDate: z.string().optional(),
   birthPlace: z.string().optional(),
-  gender: z.enum(["male", "female"]).optional(),
+  gender: z.enum(["male", "female"], {
+    required_error: "Gender wajib dipilih (male/female)",
+    invalid_type_error: "Gender harus bernilai male atau female",
+  }),
   address: z.string().optional(),
   // Separate address fields
   province: z.string().optional(),

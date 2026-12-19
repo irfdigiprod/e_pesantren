@@ -13,7 +13,7 @@ import {
   updateSupervisorSchema,
   assignStudentRoomSchema,
 } from "../validators/rooms";
-import { getStudentGenderScope } from "../utils/gender-scope";
+import { getStudentGenderScope, studentGenderScopeSql } from "../utils/gender-scope";
 
 const roomsRoute = new Hono();
 
@@ -63,9 +63,10 @@ roomsRoute.get("/:id", async (c) => {
     // Get students in this room
     const user = c.get("user");
     const genderScope = await getStudentGenderScope(user.userId, user.role);
+    const genderScopeCond = studentGenderScopeSql(genderScope);
     const roomStudents = await db.query.students.findMany({
-      where: genderScope
-        ? and(eq(students.roomId, id), eq(students.gender, genderScope))
+      where: genderScopeCond
+        ? and(eq(students.roomId, id), genderScopeCond)
         : eq(students.roomId, id),
     });
 
@@ -216,9 +217,10 @@ roomsRoute.get("/:id/students", async (c) => {
 
     const user = c.get("user");
     const genderScope = await getStudentGenderScope(user.userId, user.role);
+    const genderScopeCond = studentGenderScopeSql(genderScope);
     const roomStudents = await db.query.students.findMany({
-      where: genderScope
-        ? and(eq(students.roomId, roomId), eq(students.gender, genderScope))
+      where: genderScopeCond
+        ? and(eq(students.roomId, roomId), genderScopeCond)
         : eq(students.roomId, roomId),
     });
 

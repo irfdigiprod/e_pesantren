@@ -28,6 +28,15 @@ export async function getStudentGenderScope(
   return null;
 }
 
+// SQL condition matching students within the caller's gender scope, while
+// keeping students with NULL gender visible (consistent with
+// getAllowedStudentIds and isStudentGenderAllowed) so missing-gender rows
+// are never silently hidden from teachers.
+export function studentGenderScopeSql(scope: GenderScope): SQL | undefined {
+  if (!scope) return undefined;
+  return sql`(${eq(students.gender, scope)} OR ${students.gender} IS NULL)`;
+}
+
 // For endpoints that can't add `eq(students.gender, scope)` directly to
 // their query (e.g. filtering by a FK like studentId elsewhere), precompute
 // the set of student ids the caller is allowed to see.

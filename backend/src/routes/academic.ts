@@ -15,6 +15,7 @@ import { students } from "../db/schema/students";
 import {
   getStudentGenderScope,
   requireStudentGenderAccess,
+  studentGenderScopeSql,
 } from "../utils/gender-scope";
 import {
   createClassSchema,
@@ -200,9 +201,10 @@ academicRoute.get("/classes/:id", async (c) => {
 
     const user = c.get("user");
     const genderScope = await getStudentGenderScope(user.userId, user.role);
+    const genderScopeCond = studentGenderScopeSql(genderScope);
     const classStudents = await db.query.students.findMany({
-      where: genderScope
-        ? and(eq(students.classId, id), eq(students.gender, genderScope))
+      where: genderScopeCond
+        ? and(eq(students.classId, id), genderScopeCond)
         : eq(students.classId, id),
     });
 
@@ -1500,11 +1502,12 @@ academicRoute.get(
 
       const user = c.get("user");
       const genderScope = await getStudentGenderScope(user.userId, user.role);
+      const genderScopeCond = studentGenderScopeSql(genderScope);
 
       // 1. Get all students in class
       const classStudents = await db.query.students.findMany({
-        where: genderScope
-          ? and(eq(students.classId, Number(classId)), eq(students.gender, genderScope))
+        where: genderScopeCond
+          ? and(eq(students.classId, Number(classId)), genderScopeCond)
           : eq(students.classId, Number(classId)),
         orderBy: (students, { asc }) => [asc(students.fullName)],
       });

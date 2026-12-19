@@ -19,7 +19,7 @@ import { eq, and, gte, lte, inArray, sql, or, like, desc } from "drizzle-orm";
 import { authMiddleware } from "../middleware/auth";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { getStudentGenderScope, getAllowedStudentIds } from "../utils/gender-scope";
+import { getStudentGenderScope, getAllowedStudentIds, studentGenderScopeSql } from "../utils/gender-scope";
 
 const studentLeavesRoute = new Hono();
 
@@ -527,9 +527,10 @@ studentLeavesRoute.get("/students/search", async (c) => {
   const q = c.req.query("q") || "";
   const user = c.get("user");
   const genderScope = await getStudentGenderScope(user.userId, user.role);
+  const genderScopeCond = studentGenderScopeSql(genderScope);
   const nameOrNis = or(like(students.fullName, `%${q}%`), like(students.nis, `%${q}%`));
   const results = await db.query.students.findMany({
-    where: genderScope ? and(nameOrNis, eq(students.gender, genderScope)) : nameOrNis,
+    where: genderScopeCond ? and(nameOrNis, genderScopeCond) : nameOrNis,
     limit: 500,
   });
   return c.json({ success: true, data: results });
@@ -565,7 +566,7 @@ studentLeavesRoute.get("/clinic-data", async (c) => {
         eq(healthExaminations.patientType, "student"),
         sql`${healthExaminations.examinationDate} >= ${startDate}`,
         sql`${healthExaminations.examinationDate} <= ${endDate}`,
-        genderScope ? eq(students.gender, genderScope) : undefined
+        studentGenderScopeSql(genderScope)
       )
     )
     .orderBy(desc(healthExaminations.examinationDate));

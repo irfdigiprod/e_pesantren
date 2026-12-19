@@ -34,7 +34,7 @@ import {
   updatePharmacySchema,
 } from "../validators/clinic";
 import { z } from "zod";
-import { getStudentGenderScope, clinicStudentGenderSql } from "../utils/gender-scope";
+import { getStudentGenderScope, clinicStudentGenderSql, studentGenderScopeSql } from "../utils/gender-scope";
 
 const clinicRoute = new Hono();
 
@@ -87,7 +87,7 @@ clinicRoute.get("/patients/search", async (c) => {
               like(students.nisSantri, `%${q}%`),
               like(classes.name, `%${q}%`),
             ),
-            genderScope ? eq(students.gender, genderScope) : undefined,
+            studentGenderScopeSql(genderScope),
           ),
         )
         .limit(15);
