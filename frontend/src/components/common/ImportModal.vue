@@ -434,7 +434,12 @@ const props = defineProps({
   // Array of objects for template generation
   templateHeader: {
     type: Array,
-    required: true,
+    default: () => [],
+  },
+  // Optional custom template download handler (e.g. multi-sheet ExcelJS)
+  onDownloadTemplate: {
+    type: Function,
+    default: null,
   },
   templateName: {
     type: String,
@@ -562,7 +567,12 @@ async function confirmImport() {
   }
 }
 
-function downloadTemplate() {
+async function downloadTemplate() {
+  if (typeof props.onDownloadTemplate === "function") {
+    await props.onDownloadTemplate();
+    return;
+  }
+
   if (!props.templateHeader || props.templateHeader.length === 0) return;
 
   let ws;

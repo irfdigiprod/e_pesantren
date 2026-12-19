@@ -1141,6 +1141,572 @@ academicRoute.delete(
   },
 );
 
+// ============ SCHEDULE EXCEL IMPORT ============
+
+const SCHEDULE_DAY_NAMES = [
+  "Minggu",
+  "Senin",
+  "Selasa",
+  "Rabu",
+  "Kamis",
+  "Jumat",
+  "Sabtu",
+];
+
+function parseScheduleDayOfWeek(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  const text = String(raw).trim().toLowerCase().replace(/['`]/g, "");
+  if (!text) return null;
+
+  const map: Record<string, number> = {
+    "0": 0,
+    minggu: 0,
+    ahad: 0,
+    sunday: 0,
+    "1": 1,
+    senin: 1,
+    monday: 1,
+    "2": 2,
+    selasa: 2,
+    tuesday: 2,
+    "3": 3,
+    rabu: 3,
+    wednesday: 3,
+    "4": 4,
+    kamis: 4,
+    thursday: 4,
+    "5": 5,
+    jumat: 5,
+    friday: 5,
+    "6": 6,
+    sabtu: 6,
+    saturday: 6,
+  };
+
+  return map[text] ?? null;
+}
+
+function parseScheduleExcelTime(raw: unknown): string | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const fraction = ((raw % 1) + 1) % 1;
+    const totalMinutes = Math.round(fraction * 24 * 60);
+    if (totalMinutes < 0 || totalMinutes >= 24 * 60) return null;
+    const h = Math.floor(totalMinutes / 60);
+    const m = totalMinutes % 60;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    const h = raw.getHours();
+    const m = raw.getMinutes();
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  const normalized = String(raw).trim().replace(/\./g, ":");
+  const match = normalized.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) return null;
+
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function scheduleTimeToMinutes(timeStr: string | null | undefined): number {
+  if (!timeStr) return -1;
+  const parts = String(timeStr).trim().split(":");
+  if (parts.length < 2) return -1;
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (Number.isNaN(h) || Number.isNaN(m)) return -1;
+  return h * 60 + m;
+}
+
+function isGuruStructuralRole(
+  roleCode?: string | null,
+  roleName?: string | null,
+): boolean {
+  const code = String(roleCode || "").toUpperCase();
+  const name = String(roleName || "").toLowerCase();
+  return code === "GURU" || code.startsWith("GURU_") || /\bguru\b/.test(name);
+}
+
+async function parseAndValidateScheduleImport(
+  file: File,
+  academicYear: string,
+  semester: number,
+) {
+  const XLSX = await import("xlsx");
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: "array" });
+
+  const sheetName =
+    workbook.SheetNames.find(
+      (n) => n.trim().toLowerCase() === "jadwal pelajaran",
+    ) || workbook.SheetNames[0];
+
+  if (!sheetName || !workbook.Sheets[sheetName]) {
+    throw new Error("Sheet Excel tidak ditemukan");
+  }
+
+  const rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]!, {
+    blankrows: true,
+    defval: "",
+  }) as Record<string, any>[];
+
+  const { teachers } = await import("../db/schema/teachers");
+  const { structuralRoles, teacherStructuralAssignments } = await import(
+    "../db/schema/structural-roles"
+  );
+
+  const yearVariants = getAcademicYearVariants(academicYear);
+
+  const [
+    yearClasses,
+    allClasses,
+    allSubjects,
+    allTeachers,
+    activeAssignments,
+    existingSchedules,
+  ] = await Promise.all([
+    db.query.classes.findMany({
+      where: inArray(classes.academicYear, yearVariants),
+    }),
+    db.query.classes.findMany(),
+    db.query.subjects.findMany(),
+    db.query.teachers.findMany(),
+    db
+      .select({
+        teacherId: teacherStructuralAssignments.teacherId,
+        roleCode: structuralRoles.code,
+        roleName: structuralRoles.name,
+      })
+      .from(teacherStructuralAssignments)
+      .innerJoin(
+        structuralRoles,
+        eq(teacherStructuralAssignments.structuralRoleId, structuralRoles.id),
+      )
+      .where(eq(teacherStructuralAssignments.status, "active")),
+    db.query.schedules.findMany({
+      where: and(
+        inArray(schedules.academicYear, yearVariants),
+        eq(schedules.semester, semester),
+      ),
+    }),
+  ]);
+
+  const classByName = new Map(
+    yearClasses.map((cls) => [cls.name.trim().toLowerCase(), cls]),
+  );
+  const allClassById = new Map(allClasses.map((cls) => [cls.id, cls]));
+  const allClassNames = new Set(
+    allClasses.map((cls) => cls.name.trim().toLowerCase()),
+  );
+
+  const subjectByName = new Map<string, (typeof allSubjects)[number]>();
+  const subjectById = new Map(allSubjects.map((sub) => [sub.id, sub]));
+  for (const sub of allSubjects) {
+    subjectByName.set(sub.name.trim().toLowerCase(), sub);
+    if (sub.code) {
+      subjectByName.set(sub.code.trim().toLowerCase(), sub);
+    }
+  }
+
+  const guruTeacherIds = new Set<number>();
+  for (const assign of activeAssignments) {
+    if (isGuruStructuralRole(assign.roleCode, assign.roleName)) {
+      guruTeacherIds.add(assign.teacherId);
+    }
+  }
+
+  const teacherByKey = new Map<string, (typeof allTeachers)[number]>();
+  for (const t of allTeachers) {
+    if (t.fullName) {
+      teacherByKey.set(t.fullName.trim().toLowerCase(), t);
+    }
+    if (t.nip) {
+      teacherByKey.set(String(t.nip).trim().toLowerCase(), t);
+    }
+  }
+
+  const occupiedSchedules = existingSchedules.map((sch) => ({
+    classId: sch.classId,
+    subjectId: sch.subjectId,
+    teacherId: sch.teacherId,
+    dayOfWeek: sch.dayOfWeek,
+    startMins: scheduleTimeToMinutes(sch.startTime),
+    endMins: scheduleTimeToMinutes(sch.endTime),
+    startTime: String(sch.startTime || "").substring(0, 5),
+    endTime: String(sch.endTime || "").substring(0, 5),
+    sourceRow: null as number | null,
+  }));
+
+  const columnAliases: Record<string, string[]> = {
+    className: ["kelas", "nama kelas", "class", "rombel"],
+    day: ["hari", "day"],
+    startTime: ["jam mulai", "mulai", "start time", "start"],
+    endTime: ["jam selesai", "selesai", "end time", "end"],
+    subjectName: ["mata pelajaran", "mapel", "subject"],
+    teacherName: ["guru pengajar", "guru", "pengajar", "teacher", "nip guru"],
+  };
+
+  const getCell = (row: Record<string, any>, aliases: string[]) => {
+    const keys = Object.keys(row);
+    for (const alias of aliases) {
+      const found = keys.find((k) => k.trim().toLowerCase() === alias);
+      if (found !== undefined) return row[found];
+    }
+    return "";
+  };
+
+  const errors: Array<{ row: number; error: string }> = [];
+  const validItems: Array<{
+    rowNumber: number;
+    payload: {
+      classId: number;
+      subjectId: number;
+      teacherId: number;
+      dayOfWeek: number;
+      startTime: string;
+      endTime: string;
+      academicYear: string;
+      semester: number;
+    };
+    previewRow: {
+      Kelas: string;
+      Waktu: string;
+      Mapel: string;
+      Guru: string;
+    };
+  }> = [];
+
+  let totalRows = 0;
+
+  for (let i = 0; i < rawRows.length; i++) {
+    const row = rawRows[i]!;
+    const rowNumber = i + 2;
+
+    const isBlankRow = Object.values(row).every(
+      (v) => v === null || v === undefined || String(v).trim() === "",
+    );
+    if (isBlankRow) continue;
+
+    totalRows++;
+
+    const rawClass = String(getCell(row, columnAliases.className)).trim();
+    const rawDay = getCell(row, columnAliases.day);
+    const rawStart = getCell(row, columnAliases.startTime);
+    const rawEnd = getCell(row, columnAliases.endTime);
+    const rawSubject = String(getCell(row, columnAliases.subjectName)).trim();
+    const rawTeacher = String(getCell(row, columnAliases.teacherName)).trim();
+
+    if (
+      !rawClass ||
+      String(rawDay).trim() === "" ||
+      rawStart === "" ||
+      rawEnd === "" ||
+      !rawSubject ||
+      !rawTeacher
+    ) {
+      errors.push({
+        row: rowNumber,
+        error:
+          "Kolom wajib belum lengkap (Kelas, Hari, Jam Mulai, Jam Selesai, Mata Pelajaran, Guru Pengajar).",
+      });
+      continue;
+    }
+
+    const cls = classByName.get(rawClass.toLowerCase());
+    if (!cls) {
+      const existsOtherYear = allClassNames.has(rawClass.toLowerCase());
+      errors.push({
+        row: rowNumber,
+        error: existsOtherYear
+          ? `Kelas "${rawClass}" tidak terdaftar pada tahun ajaran ${academicYear}.`
+          : `Kelas "${rawClass}" tidak ditemukan.`,
+      });
+      continue;
+    }
+
+    const dayOfWeek = parseScheduleDayOfWeek(rawDay);
+    if (dayOfWeek === null) {
+      errors.push({
+        row: rowNumber,
+        error: `Hari "${rawDay}" tidak valid (gunakan Senin–Minggu).`,
+      });
+      continue;
+    }
+
+    const startTime = parseScheduleExcelTime(rawStart);
+    const endTime = parseScheduleExcelTime(rawEnd);
+    if (!startTime || !endTime) {
+      errors.push({
+        row: rowNumber,
+        error: `Format jam tidak valid ("${rawStart}" - "${rawEnd}"). Gunakan format HH:MM, contoh 07:30.`,
+      });
+      continue;
+    }
+
+    const startMins = scheduleTimeToMinutes(startTime);
+    const endMins = scheduleTimeToMinutes(endTime);
+    if (endMins <= startMins) {
+      errors.push({
+        row: rowNumber,
+        error: `Jam Selesai (${endTime}) harus lebih besar dari Jam Mulai (${startTime}).`,
+      });
+      continue;
+    }
+
+    const subject = subjectByName.get(rawSubject.toLowerCase());
+    if (!subject) {
+      errors.push({
+        row: rowNumber,
+        error: `Mata Pelajaran "${rawSubject}" tidak ditemukan.`,
+      });
+      continue;
+    }
+
+    const teacher = teacherByKey.get(rawTeacher.toLowerCase());
+    if (!teacher) {
+      errors.push({
+        row: rowNumber,
+        error: `Guru "${rawTeacher}" tidak ditemukan.`,
+      });
+      continue;
+    }
+
+    if (!guruTeacherIds.has(teacher.id)) {
+      errors.push({
+        row: rowNumber,
+        error: `Guru "${teacher.fullName}" belum memiliki jabatan Guru di menu Jabatan Struktural.`,
+      });
+      continue;
+    }
+
+    // Anti-clash: teacher clash
+    const teacherClash = occupiedSchedules.find(
+      (sch) =>
+        sch.teacherId === teacher.id &&
+        sch.dayOfWeek === dayOfWeek &&
+        sch.startMins < endMins &&
+        sch.endMins > startMins,
+    );
+    if (teacherClash) {
+      const clashClassName =
+        allClassById.get(teacherClash.classId)?.name ||
+        `Kelas #${teacherClash.classId}`;
+      const sourceInfo = teacherClash.sourceRow
+        ? ` (baris ${teacherClash.sourceRow} di file ini)`
+        : "";
+      errors.push({
+        row: rowNumber,
+        error: `Bentrok guru: ${teacher.fullName} sudah terjadwal di ${clashClassName} pukul ${teacherClash.startTime}-${teacherClash.endTime}${sourceInfo}.`,
+      });
+      continue;
+    }
+
+    // Anti-clash: class clash
+    const classClash = occupiedSchedules.find(
+      (sch) =>
+        sch.classId === cls.id &&
+        sch.dayOfWeek === dayOfWeek &&
+        sch.startMins < endMins &&
+        sch.endMins > startMins,
+    );
+    if (classClash) {
+      const clashSubjectName =
+        subjectById.get(classClash.subjectId)?.name ||
+        `Mapel #${classClash.subjectId}`;
+      const sourceInfo = classClash.sourceRow
+        ? ` (baris ${classClash.sourceRow} di file ini)`
+        : "";
+      errors.push({
+        row: rowNumber,
+        error: `Bentrok kelas: ${cls.name} sudah memiliki jadwal ${clashSubjectName} pukul ${classClash.startTime}-${classClash.endTime}${sourceInfo}.`,
+      });
+      continue;
+    }
+
+    occupiedSchedules.push({
+      classId: cls.id,
+      subjectId: subject.id,
+      teacherId: teacher.id,
+      dayOfWeek,
+      startMins,
+      endMins,
+      startTime,
+      endTime,
+      sourceRow: rowNumber,
+    });
+
+    validItems.push({
+      rowNumber,
+      payload: {
+        classId: cls.id,
+        subjectId: subject.id,
+        teacherId: teacher.id,
+        dayOfWeek,
+        startTime,
+        endTime,
+        academicYear,
+        semester,
+      },
+      previewRow: {
+        Kelas: cls.name,
+        Waktu: `${SCHEDULE_DAY_NAMES[dayOfWeek]}, ${startTime}-${endTime}`,
+        Mapel: subject.name,
+        Guru: teacher.fullName,
+      },
+    });
+  }
+
+  return {
+    totalRows,
+    validRows: validItems.length,
+    invalidRows: errors.length,
+    errors,
+    validItems,
+    validData: validItems.map((item) => item.previewRow),
+  };
+}
+
+// Preview schedule import from Excel
+academicRoute.post(
+  "/schedules/import/preview",
+  requirePermission("/apps/academic/classes"),
+  async (c) => {
+    try {
+      const formData = await c.req.formData();
+      const file = formData.get("file") as File;
+      const academicYear = String(formData.get("academicYear") || "").trim();
+      const semester = Number(formData.get("semester"));
+
+      if (!file) {
+        return c.json(
+          { success: false, message: "File Excel wajib diunggah" },
+          400,
+        );
+      }
+      if (!academicYear || (semester !== 1 && semester !== 2)) {
+        return c.json(
+          {
+            success: false,
+            message: "Tahun Ajaran dan Semester wajib dipilih terlebih dahulu",
+          },
+          400,
+        );
+      }
+
+      const parsed = await parseAndValidateScheduleImport(
+        file,
+        academicYear,
+        semester,
+      );
+
+      return c.json({
+        success: true,
+        data: {
+          totalRows: parsed.totalRows,
+          validRows: parsed.validRows,
+          invalidRows: parsed.invalidRows,
+          errors: parsed.errors,
+          validData: parsed.validData,
+        },
+      });
+    } catch (error: any) {
+      console.error("Preview schedule import error:", error);
+      return c.json(
+        {
+          success: false,
+          message: error.message || "Gagal memproses preview import jadwal",
+        },
+        500,
+      );
+    }
+  },
+);
+
+// Execute schedule import from Excel
+academicRoute.post(
+  "/schedules/import",
+  requirePermission("/apps/academic/classes"),
+  async (c) => {
+    try {
+      const formData = await c.req.formData();
+      const file = formData.get("file") as File;
+      const academicYear = String(formData.get("academicYear") || "").trim();
+      const semester = Number(formData.get("semester"));
+
+      if (!file) {
+        return c.json(
+          { success: false, message: "File Excel wajib diunggah" },
+          400,
+        );
+      }
+      if (!academicYear || (semester !== 1 && semester !== 2)) {
+        return c.json(
+          {
+            success: false,
+            message: "Tahun Ajaran dan Semester wajib dipilih terlebih dahulu",
+          },
+          400,
+        );
+      }
+
+      await assertAcademicPeriodWritable(
+        academicYear,
+        semester,
+        "import jadwal",
+      );
+
+      const parsed = await parseAndValidateScheduleImport(
+        file,
+        academicYear,
+        semester,
+      );
+
+      const results = {
+        success: 0,
+        failed: parsed.errors.length,
+        errors: [...parsed.errors],
+      };
+
+      for (const item of parsed.validItems) {
+        try {
+          await db.insert(schedules).values(item.payload);
+          results.success++;
+        } catch (err: any) {
+          results.failed++;
+          results.errors.push({
+            row: item.rowNumber,
+            error: err?.message || "Gagal menyimpan baris jadwal",
+          });
+        }
+      }
+
+      return c.json({
+        success: true,
+        message: "Import jadwal selesai",
+        data: results,
+      });
+    } catch (error: any) {
+      const guardResponse = academicPeriodGuardErrorResponse(c, error);
+      if (guardResponse) return guardResponse;
+      console.error("Import schedule error:", error);
+      return c.json(
+        {
+          success: false,
+          message: error.message || "Gagal mengimport jadwal",
+        },
+        500,
+      );
+    }
+  },
+);
+
 // ============ GRADES ============
 
 // Get grades by student

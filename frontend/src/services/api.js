@@ -1144,6 +1144,31 @@ export const academicApi = {
   async deleteSchedule(id) {
     return request(`/api/academic/schedules/${id}`, { method: "DELETE" });
   },
+  async importSchedulesPreview(formData) {
+    const token = getToken();
+    const res = await fetch(
+      `${BASE_URL}/api/academic/schedules/import/preview`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.message || "Preview jadwal gagal");
+    return data;
+  },
+  async importSchedules(formData) {
+    const token = getToken();
+    const res = await fetch(`${BASE_URL}/api/academic/schedules/import`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.message || "Import jadwal gagal");
+    return data;
+  },
 
   // Grades
   async getGrades(params = {}) {

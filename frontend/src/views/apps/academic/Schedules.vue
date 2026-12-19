@@ -9,7 +9,7 @@
           Kelola jadwal pelajaran dengan fitur interaktif drag and drop.
         </p>
       </div>
-      <div class="flex flex-col md:flex-row items-start md:items-center gap-3">
+      <div class="flex flex-wrap items-end gap-3">
         <!-- New Academic Year Dropdown -->
         <div class="flex flex-col gap-1 w-full md:w-auto">
           <label
@@ -60,6 +60,35 @@
               {{ c.name }}
             </option>
           </select>
+        </div>
+
+        <!-- Excel Template & Import Actions -->
+        <div class="flex items-center gap-2 w-full md:w-auto">
+          <button
+            @click="downloadScheduleTemplate"
+            :disabled="!selectedAcademicYear || downloadingTemplate"
+            class="flex-1 md:flex-none px-4 py-2.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors text-sm font-medium flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+            title="Unduh template Excel jadwal pelajaran"
+          >
+            <Icon
+              :icon="
+                downloadingTemplate
+                  ? 'svg-spinners:ring-resize'
+                  : 'solar:download-minimalistic-bold-duotone'
+              "
+              class="text-base"
+            />
+            <span>Unduh Template</span>
+          </button>
+          <button
+            @click="openImportModal"
+            :disabled="!selectedAcademicYear"
+            class="flex-1 md:flex-none px-4 py-2.5 rounded-xl bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 transition-colors text-sm font-medium flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+            title="Import jadwal pelajaran dari file Excel"
+          >
+            <Icon icon="solar:file-send-bold-duotone" class="text-base" />
+            <span>Import Jadwal</span>
+          </button>
         </div>
       </div>
     </div>
@@ -444,13 +473,28 @@
         </div>
       </div>
     </div>
+
+    <!-- Import Excel Modal -->
+    <ImportModal
+      v-model:isOpen="showImportModal"
+      :title="`Import Jadwal Pelajaran (${selectedAcademicYear || '-'} - ${selectedSemester === 1 ? 'Ganjil' : 'Genap'})`"
+      :apiPreview="apiImportPreview"
+      :apiImport="apiImport"
+      :onDownloadTemplate="downloadScheduleTemplate"
+      requiredColumns="Kelas, Hari, Jam Mulai, Jam Selesai, Mata Pelajaran, Guru Pengajar"
+      @success="onImportSuccess"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, onMounted, computed, watch } from "vue";
+import { Icon } from "@iconify/vue";
+import ExcelJS from "exceljs";
+import { saveAs } from "file-saver";
 import { academicApi, academicSettingsApi, teachersApi } from "@/services/api.js";
 import StatusModal from "@/components/ui/StatusModal.vue";
+import ImportModal from "@/components/common/ImportModal.vue";
 
 const days = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
@@ -478,6 +522,9 @@ const confirmModal = reactive({
   show: false,
   scheduleIdToDelete: null,
 });
+
+const showImportModal = ref(false);
+const downloadingTemplate = ref(false);
 
 // Sidebar Mapel Target Hours state
 const targetHours = reactive({});
@@ -533,11 +580,16 @@ function hasGuruStructuralRole(teacher) {
   });
 }
 
-// Filtered teachers for schedule dropdown (only teachers with active Guru structural role)
-const assignableTeachers = computed(() => {
-  const filtered = teachers.value
+// Active teachers with Guru structural role, sorted alphabetically
+const guruTeachers = computed(() => {
+  return teachers.value
     .filter(hasGuruStructuralRole)
     .sort((a, b) => (a.fullName || "").localeCompare(b.fullName || "", "id"));
+});
+
+// Filtered teachers for schedule dropdown (only teachers with active Guru structural role)
+const assignableTeachers = computed(() => {
+  const filtered = guruTeachers.value;
 
   // Keep currently assigned teacher selectable when editing an existing schedule
   if (modal.mode === "edit" && form.teacherId) {
@@ -555,6 +607,211 @@ const assignableTeachers = computed(() => {
 
   return filtered;
 });
+
+function openImportModal() {
+  if (!selectedAcademicYear.value) {
+    showStatus(
+      "error",
+      "Tahun Ajaran Belum Dipilih",
+      "Silakan pilih Tahun Ajaran terlebih dahulu sebelum mengimport jadwal.",
+    );
+    return;
+  }
+  showImportModal.value = true;
+}
+
+async function apiImportPreview(formData) {
+  formData.append("academicYear", selectedAcademicYear.value);
+  formData.append("semester", String(selectedSemester.value));
+  return await academicApi.importSchedulesPreview(formData);
+}
+
+async function apiImport(formData) {
+  formData.append("academicYear", selectedAcademicYear.value);
+  formData.append("semester", String(selectedSemester.value));
+  return await academicApi.importSchedules(formData);
+}
+
+async function onImportSuccess() {
+  await fetchSchedules();
+}
+
+async function downloadScheduleTemplate() {
+  if (!selectedAcademicYear.value) {
+    showStatus(
+      "error",
+      "Tahun Ajaran Belum Dipilih",
+      "Silakan pilih Tahun Ajaran terlebih dahulu.",
+    );
+    return;
+  }
+
+  downloadingTemplate.value = true;
+  try {
+    const workbook = new ExcelJS.Workbook();
+
+    // Sheet 1: Template input jadwal
+    const ws = workbook.addWorksheet("Jadwal Pelajaran");
+    ws.columns = [
+      { header: "Kelas", key: "className", width: 22 },
+      { header: "Hari", key: "day", width: 14 },
+      { header: "Jam Mulai", key: "startTime", width: 14 },
+      { header: "Jam Selesai", key: "endTime", width: 14 },
+      { header: "Mata Pelajaran", key: "subjectName", width: 28 },
+      { header: "Guru Pengajar", key: "teacherName", width: 32 },
+    ];
+
+    const headerRow = ws.getRow(1);
+    headerRow.height = 26;
+    headerRow.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF602515" },
+      };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+      cell.border = {
+        top: { style: "thin" },
+        left: { style: "thin" },
+        bottom: { style: "thin" },
+        right: { style: "thin" },
+      };
+    });
+
+    const classNames = filteredClasses.value
+      .map((c) => c.name)
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, "id"));
+    const dayNames = [
+      "Senin",
+      "Selasa",
+      "Rabu",
+      "Kamis",
+      "Jumat",
+      "Sabtu",
+      "Minggu",
+    ];
+    const subjectNames = rawSubjects.value
+      .map((s) => s.name)
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, "id"));
+    const teacherNames = guruTeachers.value
+      .map((t) => t.fullName)
+      .filter(Boolean);
+
+    const selectedClassObj = filteredClasses.value.find(
+      (c) => parseInt(c.id) === parseInt(selectedClassId.value),
+    );
+
+    // Sample row so user immediately sees the expected format
+    ws.addRow({
+      className: selectedClassObj?.name || classNames[0] || "X MAK A",
+      day: "Senin",
+      startTime: "07:30",
+      endTime: "08:15",
+      subjectName: subjectNames[0] || "Matematika",
+      teacherName: teacherNames[0] || "Nama Guru",
+    });
+
+    // Sheet 2: Master reference values for copy-paste & Excel dropdown validation
+    const refWs = workbook.addWorksheet("Referensi");
+    refWs.columns = [
+      { header: `Kelas (${selectedAcademicYear.value})`, width: 24 },
+      { header: "Hari", width: 14 },
+      { header: "Mata Pelajaran", width: 30 },
+      { header: "Guru Pengajar (Role Guru)", width: 34 },
+    ];
+
+    const refHeaderRow = refWs.getRow(1);
+    refHeaderRow.height = 24;
+    refHeaderRow.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: "FF1E293B" }, size: 10 };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFFDE68A" },
+      };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+      cell.border = {
+        top: { style: "thin" },
+        left: { style: "thin" },
+        bottom: { style: "thin" },
+        right: { style: "thin" },
+      };
+    });
+
+    const maxRefRows = Math.max(
+      classNames.length,
+      dayNames.length,
+      subjectNames.length,
+      teacherNames.length,
+    );
+    for (let i = 0; i < maxRefRows; i++) {
+      refWs.addRow([
+        classNames[i] || "",
+        dayNames[i] || "",
+        subjectNames[i] || "",
+        teacherNames[i] || "",
+      ]);
+    }
+
+    // Format time columns as text and add Excel dropdown validation on rows 2..200
+    const maxInputRow = 200;
+    for (let r = 2; r <= maxInputRow; r++) {
+      ws.getCell(`C${r}`).numFmt = "@";
+      ws.getCell(`D${r}`).numFmt = "@";
+
+      if (classNames.length > 0) {
+        ws.getCell(`A${r}`).dataValidation = {
+          type: "list",
+          allowBlank: true,
+          formulae: [`Referensi!$A$2:$A$${classNames.length + 1}`],
+          showErrorMessage: false,
+        };
+      }
+      ws.getCell(`B${r}`).dataValidation = {
+        type: "list",
+        allowBlank: true,
+        formulae: [`Referensi!$B$2:$B$${dayNames.length + 1}`],
+        showErrorMessage: false,
+      };
+      if (subjectNames.length > 0) {
+        ws.getCell(`E${r}`).dataValidation = {
+          type: "list",
+          allowBlank: true,
+          formulae: [`Referensi!$C$2:$C$${subjectNames.length + 1}`],
+          showErrorMessage: false,
+        };
+      }
+      if (teacherNames.length > 0) {
+        ws.getCell(`F${r}`).dataValidation = {
+          type: "list",
+          allowBlank: true,
+          formulae: [`Referensi!$D$2:$D$${teacherNames.length + 1}`],
+          showErrorMessage: false,
+        };
+      }
+    }
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    const blob = new Blob([buffer], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const yearSlug = selectedAcademicYear.value.replace(/[^0-9A-Za-z-]/g, "-");
+    const semesterLabel = selectedSemester.value === 1 ? "Ganjil" : "Genap";
+    saveAs(blob, `Template_Jadwal_${yearSlug}_${semesterLabel}.xlsx`);
+  } catch (error) {
+    console.error("Download schedule template error:", error);
+    showStatus(
+      "error",
+      "Gagal Mengunduh Template",
+      "Terjadi kesalahan saat membuat file template Excel.",
+    );
+  } finally {
+    downloadingTemplate.value = false;
+  }
+}
 
 // Computed schedules for current class
 const classSchedules = computed(() => {
