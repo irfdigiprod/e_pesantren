@@ -330,10 +330,16 @@
               class="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-[#f8ae19] focus:border-[#f8ae19] bg-slate-50 hover:bg-white transition-colors"
             >
               <option value="" disabled>-- Pilih Guru Pengajar --</option>
-              <option v-for="t in teachers" :key="t.id" :value="t.id">
+              <option v-for="t in assignableTeachers" :key="t.id" :value="t.id">
                 {{ t.fullName }}
               </option>
             </select>
+            <p
+              v-if="assignableTeachers.length === 0"
+              class="text-xs text-amber-600 mt-1.5"
+            >
+              Belum ada guru dengan jabatan Guru di menu Jabatan Struktural.
+            </p>
           </div>
 
           <div class="grid grid-cols-2 gap-4">
@@ -509,6 +515,46 @@ const filteredClasses = computed(() => {
 function onAcademicYearChange() {
   selectedClassId.value = "";
 }
+
+// Check if teacher has an active "Guru" structural role (Guru Diniyah, Guru Umum, Guru BK, or any role with word "Guru")
+function hasGuruStructuralRole(teacher) {
+  const assignments = Array.isArray(teacher?.structuralAssignments)
+    ? teacher.structuralAssignments
+    : [];
+  return assignments.some((a) => {
+    if (a?.status && a.status !== "active") return false;
+    const code = String(a?.roleCode || "").toUpperCase();
+    const name = String(a?.roleName || "").toLowerCase();
+    return (
+      code === "GURU" ||
+      code.startsWith("GURU_") ||
+      /\bguru\b/.test(name)
+    );
+  });
+}
+
+// Filtered teachers for schedule dropdown (only teachers with active Guru structural role)
+const assignableTeachers = computed(() => {
+  const filtered = teachers.value
+    .filter(hasGuruStructuralRole)
+    .sort((a, b) => (a.fullName || "").localeCompare(b.fullName || "", "id"));
+
+  // Keep currently assigned teacher selectable when editing an existing schedule
+  if (modal.mode === "edit" && form.teacherId) {
+    const currentId = parseInt(form.teacherId);
+    const alreadyIncluded = filtered.some((t) => parseInt(t.id) === currentId);
+    if (!alreadyIncluded) {
+      const currentTeacher = teachers.value.find(
+        (t) => parseInt(t.id) === currentId,
+      );
+      if (currentTeacher) {
+        return [currentTeacher, ...filtered];
+      }
+    }
+  }
+
+  return filtered;
+});
 
 // Computed schedules for current class
 const classSchedules = computed(() => {
