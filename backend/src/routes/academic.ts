@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
-import { eq, and, sql, desc, lt, gt, ne } from "drizzle-orm";
+import { eq, and, sql, desc, lt, gt, ne, inArray } from "drizzle-orm";
 import { db } from "../db";
 import {
   classes,
@@ -112,11 +112,19 @@ academicRoute.get("/classes", async (c) => {
   try {
     const academicYear = c.req.query("academicYear");
 
-    const allClasses = academicYear
-      ? await db.query.classes.findMany({
-          where: eq(classes.academicYear, academicYear),
-        })
-      : await db.query.classes.findMany();
+    let allClasses;
+    if (academicYear) {
+      const normalizedDash = academicYear.replace(/\//g, "-").trim();
+      const normalizedSlash = academicYear.replace(/-/g, "/").trim();
+      const yearVariants = Array.from(
+        new Set([academicYear.trim(), normalizedDash, normalizedSlash]),
+      );
+      allClasses = await db.query.classes.findMany({
+        where: inArray(classes.academicYear, yearVariants),
+      });
+    } else {
+      allClasses = await db.query.classes.findMany();
+    }
 
     // Import students, teachers, and classHomeroomTeachers for enriching data
     const { students } = await import("../db/schema/students");

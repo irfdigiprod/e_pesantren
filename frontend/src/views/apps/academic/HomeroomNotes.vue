@@ -11,19 +11,18 @@
     <!-- Filters -->
     <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 mb-6">
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <!-- Class Select -->
+        <!-- Academic Year -->
         <div>
           <label class="block text-sm font-medium text-slate-700 mb-1">
-            Kelas
+            Tahun Ajaran
           </label>
           <select
-            v-model="selectedClassId"
-            @change="loadStudents"
+            v-model="selectedYear"
+            @change="onYearChange"
             class="w-full px-3 py-2 border rounded-lg focus:ring-2 ring-[#602515]/20 outline-none"
           >
-            <option value="">Pilih Kelas</option>
-            <option v-for="c in classes" :key="c.id" :value="c.id">
-              {{ c.name }}
+            <option v-for="y in academicYears" :key="y.year" :value="y.year">
+              {{ y.year }}{{ y.isActive ? " (Aktif)" : "" }}
             </option>
           </select>
         </div>
@@ -44,18 +43,19 @@
           </select>
         </div>
 
-        <!-- Academic Year -->
+        <!-- Class Select -->
         <div>
           <label class="block text-sm font-medium text-slate-700 mb-1">
-            Tahun Ajaran
+            Kelas
           </label>
           <select
-            v-model="selectedYear"
+            v-model="selectedClassId"
             @change="loadStudents"
             class="w-full px-3 py-2 border rounded-lg focus:ring-2 ring-[#602515]/20 outline-none"
           >
-            <option v-for="y in academicYears" :key="y.year" :value="y.year">
-              {{ y.year }}{{ y.isActive ? " (Aktif)" : "" }}
+            <option value="">Pilih Kelas</option>
+            <option v-for="c in filteredClasses" :key="c.id" :value="c.id">
+              {{ c.name }}{{ !selectedYear && c.academicYear ? ` (${c.academicYear})` : "" }}
             </option>
           </select>
         </div>
@@ -190,7 +190,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { Icon } from "@iconify/vue";
 import {
   academicApi,
@@ -212,6 +212,23 @@ const selectedYear = ref("");
 
 // Data
 const students = ref([]);
+
+function normalizeAcademicYear(val) {
+  return String(val || "").replace(/\//g, "-").trim();
+}
+
+const filteredClasses = computed(() => {
+  if (!selectedYear.value) return classes.value;
+  const target = normalizeAcademicYear(selectedYear.value);
+  return classes.value.filter(
+    (c) => normalizeAcademicYear(c.academicYear) === target
+  );
+});
+
+function onYearChange() {
+  selectedClassId.value = "";
+  students.value = [];
+}
 
 // Modal
 const showStatusModal = ref(false);
@@ -247,6 +264,8 @@ async function loadFilters() {
     const activeYear = academicYears.value.find((y) => y.isActive);
     if (activeYear) {
       selectedYear.value = activeYear.year;
+    } else if (academicYears.value.length > 0) {
+      selectedYear.value = academicYears.value[0].year;
     }
   } catch (e) {
     console.error("Error loading filters:", e);

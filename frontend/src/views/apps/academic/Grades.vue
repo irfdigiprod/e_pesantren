@@ -15,13 +15,32 @@
       <!-- Header Actions (Selection Filters) -->
       <template #header-actions>
         <div class="flex flex-wrap gap-1 items-center">
+          <!-- Year & Semester -->
+          <select
+            v-model="filters.academicYear"
+            @change="onAcademicYearChange"
+            class="px-3 py-2 rounded-lg border border-slate-200 text-sm focus:border-[#602515] outline-none"
+          >
+            <option v-for="y in academicYears" :key="y.year" :value="y.year">
+              {{ y.year }}{{ y.isActive ? " (Aktif)" : "" }}
+            </option>
+          </select>
+
+          <select
+            v-model="filters.semester"
+            class="px-3 py-2 rounded-lg border border-slate-200 text-sm focus:border-[#602515] outline-none"
+          >
+            <option :value="1">Ganjil</option>
+            <option :value="2">Genap</option>
+          </select>
+
           <select
             v-model="filters.classId"
             class="px-3 py-2 rounded-lg border border-slate-200 text-sm focus:border-[#602515] outline-none"
           >
             <option value="">- Pilih Kelas -</option>
-            <option v-for="c in classes" :key="c.id" :value="c.id">
-              {{ c.name }}
+            <option v-for="c in filteredClasses" :key="c.id" :value="c.id">
+              {{ c.name }}{{ !filters.academicYear && c.academicYear ? ` (${c.academicYear})` : "" }}
             </option>
           </select>
 
@@ -33,24 +52,6 @@
             <option v-for="s in filteredSubjects" :key="s.id" :value="s.id">
               {{ s.name }}
             </option>
-          </select>
-
-          <!-- Year & Semester (could be moved to Settings global state later) -->
-          <select
-            v-model="filters.academicYear"
-            class="px-3 py-2 rounded-lg border border-slate-200 text-sm focus:border-[#602515] outline-none"
-          >
-            <option v-for="y in academicYears" :key="y.year" :value="y.year">
-              {{ y.year }}
-            </option>
-          </select>
-
-          <select
-            v-model="filters.semester"
-            class="px-3 py-2 rounded-lg border border-slate-200 text-sm focus:border-[#602515] outline-none"
-          >
-            <option :value="1">Ganjil</option>
-            <option :value="2">Genap</option>
           </select>
 
           <button
@@ -210,6 +211,25 @@ const search = ref("");
 
 // Import Modal State
 const showImportModal = ref(false);
+
+// Normalize academic year format ("2026/2027" -> "2026-2027")
+function normalizeAcademicYear(val) {
+  return String(val || "").replace(/\//g, "-").trim();
+}
+
+// Filtered Classes based on selected Academic Year
+const filteredClasses = computed(() => {
+  if (!filters.academicYear) return classes.value;
+  const target = normalizeAcademicYear(filters.academicYear);
+  return classes.value.filter(
+    (c) => normalizeAcademicYear(c.academicYear) === target
+  );
+});
+
+function onAcademicYearChange() {
+  filters.classId = "";
+  studentGrades.value = [];
+}
 
 // Filtered Subjects based on Class
 const filteredSubjects = computed(() => {
@@ -401,7 +421,7 @@ const statusModal = reactive({
 const filters = reactive({
   classId: "",
   subjectId: "",
-  academicYear: "2024/2025", // Default
+  academicYear: "",
   semester: 1, // Default
 });
 
@@ -458,6 +478,9 @@ onMounted(async () => {
     if (activeRes.success && activeRes.data) {
       filters.academicYear = activeRes.data.academicYear;
       filters.semester = Number(activeRes.data.semester);
+    } else if (academicYears.value.length > 0) {
+      const activeYear = academicYears.value.find((y) => y.isActive);
+      filters.academicYear = activeYear ? activeYear.year : academicYears.value[0].year;
     }
   } catch (e) {
     console.error("Failed to load initial data", e);
