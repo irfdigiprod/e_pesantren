@@ -18,11 +18,15 @@
           >
           <select
             v-model="selectedAcademicYear"
+            @change="onAcademicYearChange"
             class="border border-slate-200 p-2.5 rounded-xl bg-white min-w-[150px] shadow-sm focus:ring-2 focus:ring-[#f8ae19] focus:border-[#f8ae19] text-sm font-medium text-slate-700 transition-all hover:border-[#f8ae19]/50"
           >
-            <option value="2023/2024">2023/2024</option>
-            <option value="2024/2025">2024/2025</option>
-            <option value="2025/2026">2025/2026</option>
+            <option value="" disabled v-if="academicYears.length === 0">
+              -- Belum Ada Tahun Ajaran --
+            </option>
+            <option v-for="y in academicYears" :key="y.year" :value="y.year">
+              {{ y.year }}{{ y.isActive ? " (Aktif)" : "" }}
+            </option>
           </select>
         </div>
 
@@ -52,7 +56,7 @@
             class="border border-slate-200 p-2.5 rounded-xl bg-white min-w-[200px] shadow-sm focus:ring-2 focus:ring-[#602515] focus:border-[#602515] text-sm font-medium text-slate-700 transition-all hover:border-[#602515]/50"
           >
             <option value="" disabled>-- Pilih Kelas --</option>
-            <option v-for="c in classes" :key="c.id" :value="c.id">
+            <option v-for="c in filteredClasses" :key="c.id" :value="c.id">
               {{ c.name }}
             </option>
           </select>
@@ -439,16 +443,22 @@
 
 <script setup>
 import { ref, reactive, onMounted, computed, watch } from "vue";
-import { academicApi, teachersApi } from "@/services/api.js";
+import { academicApi, academicSettingsApi, teachersApi } from "@/services/api.js";
 import StatusModal from "@/components/ui/StatusModal.vue";
 
 const days = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
 // Data states
 const classes = ref([]);
+const academicYears = ref([]);
 const rawSubjects = ref([]);
 const teachers = ref([]);
 const allSchedules = ref([]);
+
+// Normalize academic year format ("2026/2027" -> "2026-2027")
+function normalizeAcademicYear(val) {
+  return String(val || "").replace(/\//g, "-").trim();
+}
 
 // Modals
 const statusModal = reactive({
@@ -468,7 +478,7 @@ const targetHours = reactive({});
 
 // UI states
 const selectedClassId = ref("");
-const selectedAcademicYear = ref("2024/2025");
+const selectedAcademicYear = ref("");
 const selectedSemester = ref(1);
 
 const dragTargetDay = ref(null);
@@ -483,9 +493,22 @@ const form = reactive({
   dayOfWeek: 1, // Default Senin
   startTime: "08:00",
   endTime: "09:00",
-  academicYear: "2024/2025",
+  academicYear: "",
   semester: 1,
 });
+
+// Filtered classes based on selected academic year
+const filteredClasses = computed(() => {
+  if (!selectedAcademicYear.value) return classes.value;
+  const target = normalizeAcademicYear(selectedAcademicYear.value);
+  return classes.value.filter(
+    (c) => normalizeAcademicYear(c.academicYear) === target,
+  );
+});
+
+function onAcademicYearChange() {
+  selectedClassId.value = "";
+}
 
 // Computed schedules for current class
 const classSchedules = computed(() => {
@@ -520,10 +543,12 @@ const availableSubjects = computed(() => {
 
 async function fetchMasterData() {
   try {
-    const [clsRes, subRes, tchRes] = await Promise.all([
+    const [clsRes, subRes, tchRes, yearsRes, activeRes] = await Promise.all([
       academicApi.getClasses(),
       academicApi.getSubjects(),
       teachersApi.getAll(),
+      academicSettingsApi.getAcademicYears(),
+      academicSettingsApi.getActive(),
     ]);
     classes.value = Array.isArray(clsRes?.data) ? clsRes.data : [];
 
@@ -538,12 +563,43 @@ async function fetchMasterData() {
     });
 
     teachers.value = Array.isArray(tchRes?.data) ? tchRes.data : [];
+
+    // Populate academic years and default to active academic year & semester
+    const yearsList = Array.isArray(yearsRes?.data) ? [...yearsRes.data] : [];
+    const activeYear = activeRes?.success ? activeRes?.data?.academicYear : null;
+    const activeSemester = activeRes?.success
+      ? Number(activeRes?.data?.semester)
+      : null;
+
+    if (activeYear && !yearsList.some((y) => y.year === activeYear)) {
+      yearsList.unshift({ year: activeYear, isActive: true });
+    }
+
+    academicYears.value = yearsList;
+
+    if (activeYear) {
+      selectedAcademicYear.value = activeYear;
+    } else if (yearsList.length > 0) {
+      const foundActive = yearsList.find((y) => y.isActive);
+      selectedAcademicYear.value = foundActive
+        ? foundActive.year
+        : yearsList[0].year;
+    }
+
+    if (activeSemester === 1 || activeSemester === 2) {
+      selectedSemester.value = activeSemester;
+    }
   } catch (error) {
     showStatus("error", "Error API", "Gagal mengambil data referensi master.");
   }
 }
 
 async function fetchSchedules() {
+  if (!selectedAcademicYear.value) {
+    allSchedules.value = [];
+    return;
+  }
+
   try {
     const params = {};
     if (selectedAcademicYear.value)
@@ -831,13 +887,17 @@ async function executeDelete() {
   }
 }
 
+let initialized = false;
+
 watch([selectedClassId, selectedAcademicYear, selectedSemester], () => {
+  if (!initialized) return;
   fetchSchedules();
 });
 
 onMounted(async () => {
   await fetchMasterData();
   await fetchSchedules();
+  initialized = true;
 });
 </script>
 

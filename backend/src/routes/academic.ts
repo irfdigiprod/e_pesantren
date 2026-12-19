@@ -736,6 +736,13 @@ academicRoute.delete(
 
 // ============ SCHEDULES ============
 
+function getAcademicYearVariants(academicYear: string): string[] {
+  const trimmed = academicYear.trim();
+  const normalizedDash = trimmed.replace(/\//g, "-");
+  const normalizedSlash = trimmed.replace(/-/g, "/");
+  return Array.from(new Set([trimmed, normalizedDash, normalizedSlash]));
+}
+
 // Get all schedules
 academicRoute.get("/schedules", async (c) => {
   try {
@@ -745,7 +752,9 @@ academicRoute.get("/schedules", async (c) => {
 
     const conditions = [];
     if (academicYear) {
-      conditions.push(eq(schedules.academicYear, academicYear));
+      conditions.push(
+        inArray(schedules.academicYear, getAcademicYearVariants(academicYear)),
+      );
     }
     if (semester) {
       conditions.push(eq(schedules.semester, semester));
@@ -775,7 +784,9 @@ academicRoute.get("/schedules/class/:classId", async (c) => {
 
     const conditions = [eq(schedules.classId, classId)];
     if (academicYear) {
-      conditions.push(eq(schedules.academicYear, academicYear));
+      conditions.push(
+        inArray(schedules.academicYear, getAcademicYearVariants(academicYear)),
+      );
     }
     if (semester) {
       conditions.push(eq(schedules.semester, semester));
@@ -829,7 +840,9 @@ academicRoute.get("/schedules/teacher/:teacherId", async (c) => {
 
     const conditions = [eq(schedules.teacherId, teacherId)];
     if (academicYear) {
-      conditions.push(eq(schedules.academicYear, academicYear));
+      conditions.push(
+        inArray(schedules.academicYear, getAcademicYearVariants(academicYear)),
+      );
     }
     if (semester) {
       conditions.push(eq(schedules.semester, semester));
@@ -897,7 +910,10 @@ academicRoute.post(
           lt(schedules.startTime, data.endTime),
           gt(schedules.endTime, data.startTime),
           data.academicYear
-            ? eq(schedules.academicYear, data.academicYear)
+            ? inArray(
+                schedules.academicYear,
+                getAcademicYearVariants(data.academicYear),
+              )
             : undefined,
           data.semester ? eq(schedules.semester, data.semester) : undefined,
         ),
@@ -922,7 +938,10 @@ academicRoute.post(
           lt(schedules.startTime, data.endTime),
           gt(schedules.endTime, data.startTime),
           data.academicYear
-            ? eq(schedules.academicYear, data.academicYear)
+            ? inArray(
+                schedules.academicYear,
+                getAcademicYearVariants(data.academicYear),
+              )
             : undefined,
           data.semester ? eq(schedules.semester, data.semester) : undefined,
         ),
@@ -1001,7 +1020,10 @@ academicRoute.put(
             lt(schedules.startTime, mergedData.endTime),
             gt(schedules.endTime, mergedData.startTime),
             mergedData.academicYear
-              ? eq(schedules.academicYear, mergedData.academicYear)
+              ? inArray(
+                  schedules.academicYear,
+                  getAcademicYearVariants(mergedData.academicYear),
+                )
               : undefined,
             mergedData.semester
               ? eq(schedules.semester, mergedData.semester)
@@ -1030,7 +1052,10 @@ academicRoute.put(
           lt(schedules.startTime, mergedData.endTime),
           gt(schedules.endTime, mergedData.startTime),
           mergedData.academicYear
-            ? eq(schedules.academicYear, mergedData.academicYear)
+            ? inArray(
+                schedules.academicYear,
+                getAcademicYearVariants(mergedData.academicYear),
+              )
             : undefined,
           mergedData.semester
             ? eq(schedules.semester, mergedData.semester)
